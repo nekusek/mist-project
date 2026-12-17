@@ -1,0 +1,89 @@
+#!/bin/bash
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts /dev/shm /run /tmp /var/run
+mount -t devpts devpts /dev/pts
+mount -t tmpfs tmpfs /run
+mount -t tmpfs tmpfs /tmp
+if [ -d /sys/firmware/efi/efivars ]; then
+    mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null || true
+fi
+
+echo 4 > /proc/sys/kernel/printk 2>/dev/null || true
+
+udevd --daemon
+udevadm trigger --action=add
+udevadm settle --timeout=10 || true
+
+modprobe -a r8169 igc igb e1000e ixgbe tg3 bnxt_en atlantic virtio_net vmxnet3 hv_netvsc nvme ahci vmd 2>/dev/null || true
+udevadm settle --timeout=5 || true
+
+export BOOTIF=""
+export MIST_SERVER=""
+export MIST_TASK_ID=""
+export MIST_TASK_TOKEN=""
+export MIST_AGENT_TOKEN=""
+export MIST_TASK_TYPE=""
+export MIST_IMAGE_SLUG=""
+export MIST_RESIZABLE="true"
+export MIST_MCAST_ADDR=""
+export MIST_MCAST_PORT=""
+export MIST_MCAST_SESSION=""
+export MIST_DEBUG="0"
+
+for arg in $(cat /proc/cmdline); do
+    case "${arg}" in
+        BOOTIF=*) export BOOTIF="${arg#BOOTIF=}" ;;
+        mist_server=*) export MIST_SERVER="${arg#mist_server=}" ;;
+        mist_task_id=*) export MIST_TASK_ID="${arg#mist_task_id=}" ;;
+        mist_task_token=*) export MIST_TASK_TOKEN="${arg#mist_task_token=}" ;;
+        mist_agent_token=*) export MIST_AGENT_TOKEN="${arg#mist_agent_token=}" ;;
+        mist_task_type=*) export MIST_TASK_TYPE="${arg#mist_task_type=}" ;;
+        mist_image_slug=*) export MIST_IMAGE_SLUG="${arg#mist_image_slug=}" ;;
+        mist_resizable=*) export MIST_RESIZABLE="${arg#mist_resizable=}" ;;
+        mist_mcast_addr=*) export MIST_MCAST_ADDR="${arg#mist_mcast_addr=}" ;;
+        mist_mcast_port=*) export MIST_MCAST_PORT="${arg#mist_mcast_port=}" ;;
+        mist_mcast_session=*) export MIST_MCAST_SESSION="${arg#mist_mcast_session=}" ;;
+        mist_debug=*) export MIST_DEBUG="${arg#mist_debug=}" ;;
+    esac
+done
+
+echo "=== Mist Project Client Environment ==="
+
+if ! source /usr/local/bin/net-detect.sh; then
+    echo "ERROR: No active network interface with link detected."
+    [ "${MIST_DEBUG}" = "1" ] && exec /bin/bash
+    sleep 10
+    reboot -f
+fi
+
+RC=0
+case "${MIST_TASK_TYPE}" in
+    register)
+        /usr/local/bin/task-register.sh || RC=$?
+        ;;
+    capture)
+        /usr/local/bin/task-capture.sh || RC=$?
+        ;;
+    deploy|multicast_deploy)
+        /usr/local/bin/task-deploy.sh || RC=$?
+        ;;
+    *)
+        echo "No mist_task_type specified; dropping to maintenance shell."
+        exec /bin/bash
+        ;;
+esac
+
+if [ "${RC}" -ne 0 ] || [ "${MIST_DEBUG}" = "1" ]; then
+    echo "Task finished with exit code ${RC}."
+    if [ "${MIST_DEBUG}" = "1" ]; then
+        exec /bin/bash
+    fi
+    sleep 10
+fi
+
+sync
+reboot -f
