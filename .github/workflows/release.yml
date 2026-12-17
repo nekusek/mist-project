@@ -1,0 +1,87 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-server:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - working-directory: web
+        run: npm ci && npm run build
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - run: go mod tidy
+      - name: Build static mist-server binaries
+        run: |
+          mkdir -p dist-release
+          VERSION="${GITHUB_REF_NAME}"
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w -X main.Version=${VERSION}" -o dist-release/mist-server-linux-amd64 ./cmd/mist
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w -X main.Version=${VERSION}" -o dist-release/mist-server-linux-arm64 ./cmd/mist
+      - name: Build static udp-sender fallback binary (amd64)
+        run: |
+          docker run --rm -v "$PWD/dist-release:/out" alpine:3.21 sh -c '
+            apk add --no-cache build-base curl perl linux-headers &&
+            cd /tmp &&
+            curl -fsSL https://www.udpcast.linux.lu/download/udpcast-20250223.tar.gz | tar -xz &&
+            cd udpcast-* &&
+            LDFLAGS="-static" ./configure &&
+            make udp-sender &&
+            strip udp-sender &&
+            cp udp-sender /out/udp-sender-linux-amd64
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-artifacts
+          path: dist-release/*
+
+  build-client:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install kernel & iPXE build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            build-essential bc bison flex libelf-dev libssl-dev liblzma-dev \
+            binutils-dev cpio zstd jq kmod curl git xz-utils isolinux
+      - name: Build iPXE, Linux 6.12 LTS kernel, and Alpine initramfs
+        run: ./client/build-all.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: client-artifacts
+          path: client/out/tftp/*
+
+  publish-release:
+    needs: [build-server, build-client]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: server-artifacts
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: client-artifacts
+          path: release-assets
+      - name: Generate SHA256 checksums
+        working-directory: release-assets
+        run: sha256sum * > checksums.txt
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true

@@ -96,16 +96,15 @@ setup_gum() {
         GUM_BIN="$(command -v gum)"
         return
     fi
-    local gum_arch="x86_64"
-    [ "${ARCH}" = "arm64" ] && gum_arch="arm64"
-    local url="https://github.com/charmbracelet/gum/releases/download/v${GUM_VERSION}/gum_${GUM_VERSION}_Linux_${gum_arch}.tar.gz"
-    if curl -fsSL --retry 2 -o "${TMP_DIR}/gum.tar.gz" "${url}" 2>/dev/null; then
+    _gum_arch="x86_64"
+    [ "${ARCH}" = "arm64" ] && _gum_arch="arm64"
+    _gum_url="https://github.com/charmbracelet/gum/releases/download/v${GUM_VERSION}/gum_${GUM_VERSION}_Linux_${_gum_arch}.tar.gz"
+    if curl -fsSL --retry 2 -o "${TMP_DIR}/gum.tar.gz" "${_gum_url}" 2>/dev/null; then
         tar -xzf "${TMP_DIR}/gum.tar.gz" -C "${TMP_DIR}"
-        local found
-        found="$(find "${TMP_DIR}" -name gum -type f | head -n1)"
-        if [ -n "${found}" ]; then
-            chmod +x "${found}"
-            GUM_BIN="${found}"
+        _gum_found="$(find "${TMP_DIR}" -name gum -type f | head -n1)"
+        if [ -n "${_gum_found}" ]; then
+            chmod +x "${_gum_found}"
+            GUM_BIN="${_gum_found}"
         fi
     fi
 }
@@ -123,64 +122,64 @@ ui_banner() {
 }
 
 ui_input() {
-    local prompt="$1"
-    local default_val="$2"
-    local secret="${3:-false}"
+    _prompt="$1"
+    _default_val="$2"
+    _secret="${3:-false}"
     if [ -n "${GUM_BIN}" ]; then
-        if [ "${secret}" = "true" ]; then
-            "${GUM_BIN}" input --password --prompt "${prompt}: " --placeholder "${default_val}"
+        if [ "${_secret}" = "true" ]; then
+            "${GUM_BIN}" input --password --prompt "${_prompt}: " --placeholder "${_default_val}"
         else
-            "${GUM_BIN}" input --prompt "${prompt}: " --value "${default_val}"
+            "${GUM_BIN}" input --prompt "${_prompt}: " --value "${_default_val}"
         fi
     else
-        printf "%s [%s]: " "${prompt}" "${default_val}" >&2
-        if [ "${secret}" = "true" ]; then
+        printf "%s [%s]: " "${_prompt}" "${_default_val}" >&2
+        if [ "${_secret}" = "true" ]; then
             stty -echo 2>/dev/null || true
-            read -r ans
+            read -r _ans
             stty echo 2>/dev/null || true
             printf "\n" >&2
         else
-            read -r ans
+            read -r _ans
         fi
-        [ -n "${ans}" ] && echo "${ans}" || echo "${default_val}"
+        [ -n "${_ans}" ] && echo "${_ans}" || echo "${_default_val}"
     fi
 }
 
 ui_choose() {
-    local prompt="$1"
+    _choose_prompt="$1"
     shift
     if [ -n "${GUM_BIN}" ]; then
-        "${GUM_BIN}" choose --header "${prompt}" "$@"
+        "${GUM_BIN}" choose --header "${_choose_prompt}" "$@"
     else
-        echo "${prompt}" >&2
-        local i=1
-        for opt in "$@"; do
-            echo "  ${i}) ${opt}" >&2
-            i=$((i + 1))
+        echo "${_choose_prompt}" >&2
+        _idx_i=1
+        for _opt in "$@"; do
+            echo "  ${_idx_i}) ${_opt}" >&2
+            _idx_i=$((_idx_i + 1))
         done
         printf "Choice [1]: " >&2
-        read -r idx
-        [ -z "${idx}" ] && idx=1
-        i=1
-        for opt in "$@"; do
-            if [ "${i}" = "${idx}" ]; then
-                echo "${opt}"
+        read -r _choice_idx
+        [ -z "${_choice_idx}" ] && _choice_idx=1
+        _idx_i=1
+        for _opt in "$@"; do
+            if [ "${_idx_i}" = "${_choice_idx}" ]; then
+                echo "${_opt}"
                 return
             fi
-            i=$((i + 1))
+            _idx_i=$((_idx_i + 1))
         done
         echo "$1"
     fi
 }
 
 ui_confirm() {
-    local prompt="$1"
+    _confirm_prompt="$1"
     if [ -n "${GUM_BIN}" ]; then
-        "${GUM_BIN}" confirm "${prompt}"
+        "${GUM_BIN}" confirm "${_confirm_prompt}"
     else
-        printf "%s [y/N]: " "${prompt}" >&2
-        read -r yn
-        case "${yn}" in
+        printf "%s [y/N]: " "${_confirm_prompt}" >&2
+        read -r _yn
+        case "${_yn}" in
             [yY]*) return 0 ;;
             *) return 1 ;;
         esac
@@ -188,18 +187,17 @@ ui_confirm() {
 }
 
 verify_sha256() {
-    local file="$1"
-    local name="$2"
-    local sumfile="$3"
-    local expected actual
-    expected="$(awk -v f="${name}" '$2 == f || $2 == "*"f {print tolower($1); exit}' "${sumfile}")"
-    if [ -z "${expected}" ]; then
-        echo "Warning: checksum not found for ${name}" >&2
+    _vfile="$1"
+    _vname="$2"
+    _vsumfile="$3"
+    _vexpected="$(awk -v f="${_vname}" '$2 == f || $2 == "*"f {print tolower($1); exit}' "${_vsumfile}")"
+    if [ -z "${_vexpected}" ]; then
+        echo "Warning: checksum not found for ${_vname}" >&2
         return 0
     fi
-    actual="$(sha256sum "${file}" | awk '{print tolower($1)}')"
-    if [ "${expected}" != "${actual}" ]; then
-        echo "Checksum mismatch for ${name}: expected ${expected}, got ${actual}" >&2
+    _vactual="$(sha256sum "${_vfile}" | awk '{print tolower($1)}')"
+    if [ "${_vexpected}" != "${_vactual}" ]; then
+        echo "Checksum mismatch for ${_vname}: expected ${_vexpected}, got ${_vactual}" >&2
         return 1
     fi
 }
