@@ -12,6 +12,7 @@
 web/node_modules/
 web/dist/*
 !web/dist/.gitkeep
+web/tsconfig.tsbuildinfo
 client/kernel/build/
 client/initramfs/build/
 client/ipxe/build/
