@@ -59,7 +59,9 @@ jobs:
             build-essential bc bison flex libelf-dev libssl-dev liblzma-dev \
             binutils-dev cpio zstd jq kmod curl git xz-utils isolinux
       - name: Build iPXE, Linux 6.12 LTS kernel, and Alpine initramfs
-        run: ./client/build-all.sh
+        run: |
+          chmod +x client/build-all.sh client/ipxe/build-ipxe.sh client/kernel/build-kernel.sh client/initramfs/build-initramfs.sh
+          ./client/build-all.sh
       - uses: actions/upload-artifact@v4
         with:
           name: client-artifacts
