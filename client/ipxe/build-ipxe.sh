@@ -17,7 +17,6 @@ cd "${BUILD_DIR}/ipxe/src"
 cat > config/local/general.h <<'EOF'
 #define DOWNLOAD_PROTO_HTTP
 #define DOWNLOAD_PROTO_HTTPS
-#define IMAGE_EFI
 #define IMAGE_SCRIPT
 #define NET_PROTO_IPV4
 #define PING_CMD
