@@ -1,0 +1,15 @@
+#!/sbin/openrc-run
+
+name="mist"
+description="Mist Project PXE Imaging & Multicast Server"
+command="/usr/local/bin/mist"
+command_args="-config /etc/mist/config.json serve"
+command_background=true
+pidfile="/run/mist.pid"
+output_log="/var/log/mist.log"
+error_log="/var/log/mist.err"
+
+depend() {
+    need net
+    after firewall
+}

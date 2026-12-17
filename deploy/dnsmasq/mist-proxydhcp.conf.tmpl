@@ -1,0 +1,19 @@
+port=0
+interface={{MCAST_IFACE}}
+bind-interfaces
+
+dhcp-range={{SERVER_IP}},proxy
+log-dhcp
+
+enable-tftp
+tftp-root={{TFTP_DIR}}
+
+dhcp-match=set:efi-x86_64,option:client-arch,7
+dhcp-match=set:efi-x86_64,option:client-arch,9
+dhcp-match=set:bios,option:client-arch,0
+
+pxe-service=tag:efi-x86_64,X86-64_EFI,"Mist Project UEFI (snponly)",snponly.efi
+pxe-service=tag:bios,x86PC,"Mist Project Legacy BIOS (undionly)",undionly.kpxe
+
+dhcp-boot=tag:efi-x86_64,snponly.efi,{{SERVER_IP}}
+dhcp-boot=tag:bios,undionly.kpxe,{{SERVER_IP}}

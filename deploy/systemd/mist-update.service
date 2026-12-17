@@ -1,0 +1,8 @@
+[Unit]
+Description=Mist Project Auto-Updater
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/mist -config /etc/mist/config.json update
