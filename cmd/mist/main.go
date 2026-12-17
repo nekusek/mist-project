@@ -1,0 +1,148 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/mist-project/mist/internal/api"
+	"github.com/mist-project/mist/internal/config"
+	"github.com/mist-project/mist/internal/db"
+	"github.com/mist-project/mist/internal/multicast"
+	"github.com/mist-project/mist/internal/storage"
+	"github.com/mist-project/mist/internal/updater"
+	"github.com/mist-project/mist/internal/ws"
+)
+
+var Version = "dev"
+
+func main() {
+	configPath := flag.String("config", "/etc/mist/config.json", "Path to config file")
+	flag.Parse()
+
+	sub := "serve"
+	if flag.NArg() > 0 {
+		sub = flag.Arg(0)
+	}
+
+	switch sub {
+	case "version":
+		fmt.Println(Version)
+	case "update":
+		runCLIUpdate(*configPath)
+	case "reset-password":
+		runResetPassword(*configPath, flag.Args()[1:])
+	case "serve":
+		runServer(*configPath)
+	default:
+		log.Fatalf("unknown command %q (supported: serve, update, reset-password, version)", sub)
+	}
+}
+
+func runServer(configPath string) {
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		log.Fatalf("load config: %v", err)
+	}
+	if configPath != "" {
+		if _, err := os.Stat(configPath); os.IsNotExist(err) {
+			_ = cfg.Save()
+		}
+	}
+
+	store, err := db.Open(cfg.DBPath)
+	if err != nil {
+		log.Fatalf("open database: %v", err)
+	}
+	defer store.Close()
+
+	st, err := storage.New(cfg.ImagesDir, cfg.TFTPDir)
+	if err != nil {
+		log.Fatalf("init storage: %v", err)
+	}
+
+	hub := ws.NewHub()
+	mcast := multicast.NewManager(store, st, hub, cfg.McastBasePort)
+	upd := updater.New(cfg.GitHubRepo, Version)
+	srv := api.NewServer(cfg, store, st, mcast, hub, upd, Version)
+
+	httpServer := &http.Server{
+		Addr:              cfg.ListenAddr,
+		Handler:           srv.Router(),
+		ReadHeaderTimeout: 15 * time.Second,
+	}
+
+	go func() {
+		log.Printf("Mist Project %s listening on %s", Version, cfg.ListenAddr)
+		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("http server: %v", err)
+		}
+	}()
+
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
+	<-stop
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = httpServer.Shutdown(ctx)
+}
+
+func runCLIUpdate(configPath string) {
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		log.Fatalf("load config: %v", err)
+	}
+	upd := updater.New(cfg.GitHubRepo, Version)
+	info, err := upd.Check()
+	if err != nil {
+		log.Fatalf("update check failed: %v", err)
+	}
+	if !info.UpdateAvailable {
+		fmt.Printf("Already up to date (%s, latest %s)\n", info.CurrentVersion, info.LatestVersion)
+		return
+	}
+	fmt.Printf("Updating %s -> %s...\n", info.CurrentVersion, info.LatestVersion)
+	res, err := upd.Apply()
+	if err != nil {
+		log.Fatalf("update failed: %v", err)
+	}
+	fmt.Printf("Updated to %s successfully\n", res.LatestVersion)
+}
+
+func runResetPassword(configPath string, args []string) {
+	if len(args) < 2 {
+		log.Fatal("usage: mist reset-password <username> <new-password>")
+	}
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		log.Fatalf("load config: %v", err)
+	}
+	store, err := db.Open(cfg.DBPath)
+	if err != nil {
+		log.Fatalf("open database: %v", err)
+	}
+	defer store.Close()
+
+	hash, err := api.HashPassword(args[1])
+	if err != nil {
+		log.Fatalf("hash password: %v", err)
+	}
+	if _, err := store.GetUserByUsername(args[0]); err != nil {
+		if _, err := store.CreateUser(args[0], hash, "admin"); err != nil {
+			log.Fatalf("create user: %v", err)
+		}
+		fmt.Printf("Admin user %q created\n", args[0])
+		return
+	}
+	if err := store.UpdateUserPassword(args[0], hash); err != nil {
+		log.Fatalf("update password: %v", err)
+	}
+	fmt.Printf("Password updated for %q\n", args[0])
+}

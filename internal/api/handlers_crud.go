@@ -1,0 +1,629 @@
+package api
+
+import (
+	"database/sql"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mist-project/mist/internal/models"
+	"github.com/mist-project/mist/internal/multicast"
+	"github.com/mist-project/mist/internal/storage"
+	"github.com/mist-project/mist/internal/sysinit"
+	"github.com/mist-project/mist/internal/wol"
+)
+
+func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
+	count, _ := s.store.CountUsers()
+	setupRequired := count == 0
+
+	var user *models.User
+	if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" {
+		if claims, err := verifySession(s.cfg.JWTSecret, c.Value); err == nil {
+			if u, err := s.store.GetUserByID(claims.UserID); err == nil {
+				user = u
+			}
+		}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"setup_required": setupRequired,
+		"authenticated":  user != nil,
+		"user":           user,
+		"version":        s.version,
+	})
+}
+
+func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
+	count, err := s.store.CountUsers()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if count > 0 {
+		writeError(w, http.StatusConflict, "initial setup already completed")
+		return
+	}
+
+	var req struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	req.Username = strings.TrimSpace(req.Username)
+	if req.Username == "" || len(req.Password) < 6 {
+		writeError(w, http.StatusBadRequest, "username required and password must be at least 6 characters")
+		return
+	}
+
+	hash, err := HashPassword(req.Password)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	user, err := s.store.CreateUser(req.Username, hash, "admin")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.setSessionCookie(w, user)
+	writeJSON(w, http.StatusCreated, map[string]any{"user": user})
+}
+
+func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	user, err := s.store.GetUserByUsername(strings.TrimSpace(req.Username))
+	if err != nil || !VerifyPassword(user.PasswordHash, req.Password) {
+		writeError(w, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	s.setSessionCookie(w, user)
+	writeJSON(w, http.StatusOK, map[string]any{"user": user})
+}
+
+func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) setSessionCookie(w http.ResponseWriter, user *models.User) {
+	token, err := signSession(s.cfg.JWTSecret, sessionClaims{
+		UserID:   user.ID,
+		Username: user.Username,
+		Role:     user.Role,
+		Exp:      time.Now().Add(24 * time.Hour).Unix(),
+	})
+	if err != nil {
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    token,
+		Path:     "/",
+		MaxAge:   86400,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
+	rooms, _ := s.store.ListRooms()
+	hosts, _ := s.store.ListHosts(nil)
+	images, _ := s.store.ListImages()
+	tasks, _ := s.store.ListTasks(20)
+	mcasts, _ := s.store.ListMulticastSessions(10)
+
+	activeTasks := 0
+	for _, t := range tasks {
+		if t.Status == "pending" || t.Status == "active" {
+			activeTasks++
+		}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"version":           s.version,
+		"counts":            map[string]int{"rooms": len(rooms), "hosts": len(hosts), "images": len(images), "active_tasks": activeTasks, "active_multicast": s.mcast.ActiveCount()},
+		"services":          sysinit.CheckHostServices(s.cfg.TFTPDir, s.mcast.ActiveCount() > 0),
+		"disk":              storage.GetDiskUsage(s.cfg.ImagesDir),
+		"recent_tasks":      tasks,
+		"multicast_sessions": mcasts,
+	})
+}
+
+func (s *Server) handleListInterfaces(w http.ResponseWriter, r *http.Request) {
+	ifaces, err := sysinit.ListInterfaces()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, ifaces)
+}
+
+func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
+	settings, err := s.store.GetAllSettings()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"settings":           settings,
+		"multicast_defaults": s.store.GetMulticastDefaults(s.cfg.McastIface),
+		"public_url":         s.cfg.PublicURL,
+		"agent_token":        s.cfg.AgentToken,
+		"github_repo":        s.cfg.GitHubRepo,
+	})
+}
+
+func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
+	var req map[string]string
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	for k, v := range req {
+		if k == "public_url" && v != "" {
+			s.cfg.PublicURL = strings.TrimRight(v, "/")
+			_ = s.cfg.Save()
+			continue
+		}
+		if k == "mcast_interface" {
+			s.cfg.McastIface = v
+			_ = s.cfg.Save()
+		}
+		if err := s.store.SetSetting(k, v); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleCheckUpdates(w http.ResponseWriter, r *http.Request) {
+	info, err := s.updater.Check()
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+func (s *Server) handleApplyUpdate(w http.ResponseWriter, r *http.Request) {
+	info, err := s.updater.Apply()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+func (s *Server) handleListRooms(w http.ResponseWriter, r *http.Request) {
+	rooms, err := s.store.ListRooms()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, rooms)
+}
+
+func (s *Server) handleCreateRoom(w http.ResponseWriter, r *http.Request) {
+	var rm models.Room
+	if err := decodeJSON(r, &rm); err != nil || strings.TrimSpace(rm.Name) == "" {
+		writeError(w, http.StatusBadRequest, "room name is required")
+		return
+	}
+	created, err := s.store.CreateRoom(&rm)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, created)
+}
+
+func (s *Server) handleUpdateRoom(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid room id")
+		return
+	}
+	var rm models.Room
+	if err := decodeJSON(r, &rm); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid body")
+		return
+	}
+	updated, err := s.store.UpdateRoom(id, &rm)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+func (s *Server) handleDeleteRoom(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid room id")
+		return
+	}
+	if err := s.store.DeleteRoom(id); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleRoomWOL(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid room id")
+		return
+	}
+	room, err := s.store.GetRoom(id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "room not found")
+		return
+	}
+	hosts, err := s.store.ListHosts(&id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	sent := 0
+	for _, h := range hosts {
+		if err := wol.Send(h.PrimaryMAC, room.BroadcastIP); err == nil {
+			sent++
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"woken_hosts": sent, "total_hosts": len(hosts)})
+}
+
+func (s *Server) handleRoomMulticast(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid room id")
+		return
+	}
+	room, err := s.store.GetRoom(id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "room not found")
+		return
+	}
+
+	var req struct {
+		ImageID      int64  `json:"image_id"`
+		Interface    string `json:"interface"`
+		McastAddr    string `json:"mcast_addr"`
+		MinReceivers int    `json:"min_receivers"`
+		MaxWaitSec   int    `json:"max_wait_sec"`
+		MaxBitrate   string `json:"max_bitrate"`
+		TTL          int    `json:"ttl"`
+		WakeHosts    bool   `json:"wake_hosts"`
+	}
+	_ = decodeJSON(r, &req)
+
+	imageID := req.ImageID
+	if imageID == 0 && room.DefaultImageID != nil {
+		imageID = *room.DefaultImageID
+	}
+	if imageID == 0 {
+		writeError(w, http.StatusBadRequest, "no image_id provided and room has no default image")
+		return
+	}
+
+	hosts, _ := s.store.ListHosts(&id)
+	if req.MinReceivers <= 0 && len(hosts) > 0 {
+		req.MinReceivers = len(hosts)
+	}
+
+	ms, err := s.mcast.StartSession(multicast.StartRequest{
+		RoomID:       &id,
+		ImageID:      imageID,
+		Interface:    req.Interface,
+		McastAddr:    req.McastAddr,
+		MinReceivers: req.MinReceivers,
+		MaxWaitSec:   req.MaxWaitSec,
+		MaxBitrate:   req.MaxBitrate,
+		TTL:          req.TTL,
+	})
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	if req.WakeHosts {
+		for _, h := range hosts {
+			_ = wol.Send(h.PrimaryMAC, room.BroadcastIP)
+		}
+	}
+	writeJSON(w, http.StatusCreated, ms)
+}
+
+func (s *Server) handleListHosts(w http.ResponseWriter, r *http.Request) {
+	var roomID *int64
+	if raw := r.URL.Query().Get("room_id"); raw != "" {
+		if id, err := strconv.ParseInt(raw, 10, 64); err == nil {
+			roomID = &id
+		}
+	}
+	hosts, err := s.store.ListHosts(roomID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, hosts)
+}
+
+func (s *Server) handleCreateHost(w http.ResponseWriter, r *http.Request) {
+	var h models.Host
+	if err := decodeJSON(r, &h); err != nil || strings.TrimSpace(h.Name) == "" || strings.TrimSpace(h.PrimaryMAC) == "" {
+		writeError(w, http.StatusBadRequest, "name and primary_mac are required")
+		return
+	}
+	created, err := s.store.CreateHost(&h)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, created)
+}
+
+func (s *Server) handleUpdateHost(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid host id")
+		return
+	}
+	var h models.Host
+	if err := decodeJSON(r, &h); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid body")
+		return
+	}
+	updated, err := s.store.UpdateHost(id, &h)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+func (s *Server) handleDeleteHost(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid host id")
+		return
+	}
+	if err := s.store.DeleteHost(id); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleHostWOL(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid host id")
+		return
+	}
+	host, err := s.store.GetHost(id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "host not found")
+		return
+	}
+	bcast := "255.255.255.255"
+	if host.RoomID != nil {
+		if rm, err := s.store.GetRoom(*host.RoomID); err == nil && rm.BroadcastIP != "" {
+			bcast = rm.BroadcastIP
+		}
+	}
+	if err := wol.Send(host.PrimaryMAC, bcast); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleHostTask(taskType string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := parseIDParam(r, "id")
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid host id")
+			return
+		}
+		host, err := s.store.GetHost(id)
+		if err != nil {
+			writeError(w, http.StatusNotFound, "host not found")
+			return
+		}
+		var req struct {
+			ImageID int64 `json:"image_id"`
+			Wake    bool  `json:"wake"`
+		}
+		_ = decodeJSON(r, &req)
+
+		imageID := req.ImageID
+		if imageID == 0 && host.ImageID != nil {
+			imageID = *host.ImageID
+		}
+		if imageID == 0 && host.RoomID != nil {
+			if rm, err := s.store.GetRoom(*host.RoomID); err == nil && rm.DefaultImageID != nil {
+				imageID = *rm.DefaultImageID
+			}
+		}
+		if imageID == 0 {
+			writeError(w, http.StatusBadRequest, "image_id is required")
+			return
+		}
+		if _, err := s.store.GetImage(imageID); err != nil {
+			writeError(w, http.StatusNotFound, "image not found")
+			return
+		}
+
+		if existing, err := s.store.GetPendingTaskForHost(host.ID); err == nil && existing != nil {
+			_ = s.store.CancelTask(existing.ID)
+		}
+
+		task, err := s.store.CreateTask(taskType, host.ID, host.RoomID, imageID, nil)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		s.hub.Broadcast("task_update", task)
+
+		if req.Wake {
+			bcast := "255.255.255.255"
+			if host.RoomID != nil {
+				if rm, err := s.store.GetRoom(*host.RoomID); err == nil && rm.BroadcastIP != "" {
+					bcast = rm.BroadcastIP
+				}
+			}
+			_ = wol.Send(host.PrimaryMAC, bcast)
+		}
+		writeJSON(w, http.StatusCreated, task)
+	}
+}
+
+func (s *Server) handleListImages(w http.ResponseWriter, r *http.Request) {
+	images, err := s.store.ListImages()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, images)
+}
+
+func (s *Server) handleCreateImage(w http.ResponseWriter, r *http.Request) {
+	var img models.Image
+	if err := decodeJSON(r, &img); err != nil || strings.TrimSpace(img.Name) == "" {
+		writeError(w, http.StatusBadRequest, "image name is required")
+		return
+	}
+	created, err := s.store.CreateImage(&img)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, created)
+}
+
+func (s *Server) handleUpdateImage(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid image id")
+		return
+	}
+	var img models.Image
+	if err := decodeJSON(r, &img); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid body")
+		return
+	}
+	updated, err := s.store.UpdateImage(id, &img)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+func (s *Server) handleDeleteImage(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid image id")
+		return
+	}
+	img, err := s.store.GetImage(id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "image not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	_ = s.storage.DeleteImageDir(img.Slug)
+	if err := s.store.DeleteImage(id); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
+	tasks, err := s.store.ListTasks(100)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, tasks)
+}
+
+func (s *Server) handleCancelTask(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid task id")
+		return
+	}
+	if err := s.store.CancelTask(id); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if task, err := s.store.GetTask(id); err == nil {
+		s.hub.Broadcast("task_update", task)
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleListMulticast(w http.ResponseWriter, r *http.Request) {
+	sessions, err := s.store.ListMulticastSessions(50)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, sessions)
+}
+
+func (s *Server) handleStartMulticast(w http.ResponseWriter, r *http.Request) {
+	var req multicast.StartRequest
+	if err := decodeJSON(r, &req); err != nil || req.ImageID == 0 {
+		writeError(w, http.StatusBadRequest, "image_id is required")
+		return
+	}
+	ms, err := s.mcast.StartSession(req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, ms)
+}
+
+func (s *Server) handleCancelMulticast(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid session id")
+		return
+	}
+	if err := s.mcast.CancelSession(id); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}

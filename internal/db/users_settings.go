@@ -1,0 +1,119 @@
+package db
+
+import (
+	"database/sql"
+	"errors"
+	"strconv"
+
+	"github.com/mist-project/mist/internal/models"
+)
+
+func (s *Store) CountUsers() (int, error) {
+	var count int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&count)
+	return count, err
+}
+
+func (s *Store) CreateUser(username, passwordHash, role string) (*models.User, error) {
+	res, err := s.db.Exec(
+		`INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)`,
+		username, passwordHash, role,
+	)
+	if err != nil {
+		return nil, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return nil, err
+	}
+	return s.GetUserByID(id)
+}
+
+func (s *Store) GetUserByID(id int64) (*models.User, error) {
+	u := &models.User{}
+	err := s.db.QueryRow(
+		`SELECT id, username, password_hash, role, created_at, updated_at FROM users WHERE id = ?`,
+		id,
+	).Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.CreatedAt, &u.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	return u, nil
+}
+
+func (s *Store) GetUserByUsername(username string) (*models.User, error) {
+	u := &models.User{}
+	err := s.db.QueryRow(
+		`SELECT id, username, password_hash, role, created_at, updated_at FROM users WHERE username = ?`,
+		username,
+	).Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.CreatedAt, &u.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	return u, nil
+}
+
+func (s *Store) UpdateUserPassword(username, passwordHash string) error {
+	_, err := s.db.Exec(
+		`UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE username = ?`,
+		passwordHash, username,
+	)
+	return err
+}
+
+func (s *Store) GetSetting(key, fallback string) string {
+	var val string
+	err := s.db.QueryRow(`SELECT value FROM settings WHERE key = ?`, key).Scan(&val)
+	if errors.Is(err, sql.ErrNoRows) || err != nil {
+		return fallback
+	}
+	return val
+}
+
+func (s *Store) SetSetting(key, value string) error {
+	_, err := s.db.Exec(
+		`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+		key, value,
+	)
+	return err
+}
+
+func (s *Store) GetAllSettings() (map[string]string, error) {
+	rows, err := s.db.Query(`SELECT key, value FROM settings ORDER BY key`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make(map[string]string)
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return nil, err
+		}
+		out[k] = v
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) GetMulticastDefaults(fallbackIface string) models.MulticastDefaults {
+	minR, _ := strconv.Atoi(s.GetSetting("mcast_min_receivers", "1"))
+	if minR < 1 {
+		minR = 1
+	}
+	maxWait, _ := strconv.Atoi(s.GetSetting("mcast_max_wait_sec", "120"))
+	if maxWait < 10 {
+		maxWait = 120
+	}
+	ttl, _ := strconv.Atoi(s.GetSetting("mcast_ttl", "1"))
+	if ttl < 1 {
+		ttl = 1
+	}
+	return models.MulticastDefaults{
+		Interface:    s.GetSetting("mcast_interface", fallbackIface),
+		MinReceivers: minR,
+		MaxWaitSec:   maxWait,
+		MaxBitrate:   s.GetSetting("mcast_max_bitrate", ""),
+		TTL:          ttl,
+	}
+}

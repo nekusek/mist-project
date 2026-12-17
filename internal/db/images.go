@@ -1,0 +1,158 @@
+package db
+
+import (
+	"database/sql"
+	"encoding/json"
+	"regexp"
+	"strings"
+
+	"github.com/mist-project/mist/internal/models"
+)
+
+var nonSlugRe = regexp.MustCompile(`[^a-z0-9-]+`)
+
+func Slugify(name string) string {
+	s := strings.ToLower(strings.TrimSpace(name))
+	s = strings.ReplaceAll(s, "_", "-")
+	s = strings.ReplaceAll(s, " ", "-")
+	s = nonSlugRe.ReplaceAllString(s, "")
+	s = strings.Trim(s, "-")
+	if s == "" {
+		return "image"
+	}
+	return s
+}
+
+func (s *Store) ListImages() ([]models.Image, error) {
+	rows, err := s.db.Query(`
+		SELECT id, name, slug, os_type, disk_layout, resizable, size_bytes, compressed_bytes,
+		       compression, description, manifest_json, captured_at, created_at, updated_at
+		FROM images ORDER BY name ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var images []models.Image
+	for rows.Next() {
+		img, err := scanImage(rows)
+		if err != nil {
+			return nil, err
+		}
+		images = append(images, *img)
+	}
+	return images, rows.Err()
+}
+
+func (s *Store) GetImage(id int64) (*models.Image, error) {
+	row := s.db.QueryRow(`
+		SELECT id, name, slug, os_type, disk_layout, resizable, size_bytes, compressed_bytes,
+		       compression, description, manifest_json, captured_at, created_at, updated_at
+		FROM images WHERE id = ?
+	`, id)
+	return scanImage(row)
+}
+
+func (s *Store) CreateImage(img *models.Image) (*models.Image, error) {
+	slug := img.Slug
+	if slug == "" {
+		slug = Slugify(img.Name)
+	}
+	osType := img.OSType
+	if osType == "" {
+		osType = "windows"
+	}
+	layout := img.DiskLayout
+	if layout == "" {
+		layout = "gpt"
+	}
+	comp := img.Compression
+	if comp == "" {
+		comp = "zstd"
+	}
+	resizable := 0
+	if img.Resizable {
+		resizable = 1
+	}
+	manifestStr := "{}"
+	if img.Manifest != nil {
+		if b, err := json.Marshal(img.Manifest); err == nil {
+			manifestStr = string(b)
+		}
+	}
+
+	res, err := s.db.Exec(`
+		INSERT INTO images (name, slug, os_type, disk_layout, resizable, compression, description, manifest_json)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	`, img.Name, slug, osType, layout, resizable, comp, img.Description, manifestStr)
+	if err != nil {
+		return nil, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return nil, err
+	}
+	return s.GetImage(id)
+}
+
+func (s *Store) UpdateImage(id int64, img *models.Image) (*models.Image, error) {
+	resizable := 0
+	if img.Resizable {
+		resizable = 1
+	}
+	_, err := s.db.Exec(`
+		UPDATE images SET name = ?, os_type = ?, disk_layout = ?, resizable = ?, description = ?, updated_at = CURRENT_TIMESTAMP
+		WHERE id = ?
+	`, img.Name, img.OSType, img.DiskLayout, resizable, img.Description, id)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetImage(id)
+}
+
+func (s *Store) UpdateImageManifest(id int64, manifest *models.ImageManifest, sizeBytes, compressedBytes int64) error {
+	b, err := json.Marshal(manifest)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`
+		UPDATE images
+		SET disk_layout = ?, size_bytes = ?, compressed_bytes = ?, manifest_json = ?,
+		    captured_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+		WHERE id = ?
+	`, manifest.DiskLayout, sizeBytes, compressedBytes, string(b), id)
+	return err
+}
+
+func (s *Store) DeleteImage(id int64) error {
+	_, err := s.db.Exec(`DELETE FROM images WHERE id = ?`, id)
+	return err
+}
+
+func scanImage(rs rowScanner) (*models.Image, error) {
+	var img models.Image
+	var resizable int
+	var manifestStr string
+	var capturedAt sql.NullTime
+	err := rs.Scan(
+		&img.ID, &img.Name, &img.Slug, &img.OSType, &img.DiskLayout, &resizable,
+		&img.SizeBytes, &img.CompressedBytes, &img.Compression, &img.Description,
+		&manifestStr, &capturedAt, &img.CreatedAt, &img.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	img.Resizable = resizable == 1
+	if capturedAt.Valid {
+		t := capturedAt.Time
+		img.CapturedAt = &t
+	}
+	if manifestStr != "" && manifestStr != "{}" {
+		var m models.ImageManifest
+		if err := json.Unmarshal([]byte(manifestStr), &m); err == nil {
+			img.Manifest = &m
+		}
+	}
+	return &img, nil
+}

@@ -1,0 +1,259 @@
+package db
+
+import (
+	"database/sql"
+	"strings"
+
+	"github.com/mist-project/mist/internal/models"
+)
+
+func (s *Store) ListHosts(roomID *int64) ([]models.Host, error) {
+	query := `
+		SELECT h.id, h.name, h.room_id, COALESCE(r.name, ''), h.primary_mac, h.ip_address,
+		       h.image_id, h.arch, h.boot_mode, h.manufacturer, h.product_name, h.serial_number,
+		       h.cpu_model, h.ram_bytes, h.disk_model, h.disk_size_bytes, h.last_seen_at,
+		       h.created_at, h.updated_at
+		FROM hosts h
+		LEFT JOIN rooms r ON r.id = h.room_id
+	`
+	var args []any
+	if roomID != nil {
+		query += ` WHERE h.room_id = ?`
+		args = append(args, *roomID)
+	}
+	query += ` ORDER BY h.name ASC`
+
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var hosts []models.Host
+	for rows.Next() {
+		h, err := scanHost(rows)
+		if err != nil {
+			return nil, err
+		}
+		hosts = append(hosts, *h)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	for i := range hosts {
+		nics, err := s.ListHostNICs(hosts[i].ID)
+		if err == nil {
+			hosts[i].NICs = nics
+		}
+	}
+	return hosts, nil
+}
+
+func (s *Store) GetHost(id int64) (*models.Host, error) {
+	row := s.db.QueryRow(`
+		SELECT h.id, h.name, h.room_id, COALESCE(r.name, ''), h.primary_mac, h.ip_address,
+		       h.image_id, h.arch, h.boot_mode, h.manufacturer, h.product_name, h.serial_number,
+		       h.cpu_model, h.ram_bytes, h.disk_model, h.disk_size_bytes, h.last_seen_at,
+		       h.created_at, h.updated_at
+		FROM hosts h
+		LEFT JOIN rooms r ON r.id = h.room_id
+		WHERE h.id = ?
+	`, id)
+	h, err := scanHost(row)
+	if err != nil {
+		return nil, err
+	}
+	h.NICs, _ = s.ListHostNICs(h.ID)
+	return h, nil
+}
+
+func (s *Store) FindHostByMAC(mac string) (*models.Host, error) {
+	norm := NormalizeMAC(mac)
+	var hostID int64
+	err := s.db.QueryRow(`SELECT id FROM hosts WHERE primary_mac = ?`, norm).Scan(&hostID)
+	if err == nil {
+		return s.GetHost(hostID)
+	}
+	err = s.db.QueryRow(`SELECT host_id FROM host_nics WHERE mac_address = ? LIMIT 1`, norm).Scan(&hostID)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetHost(hostID)
+}
+
+func (s *Store) CreateHost(h *models.Host) (*models.Host, error) {
+	mac := NormalizeMAC(h.PrimaryMAC)
+	arch := h.Arch
+	if arch == "" {
+		arch = "x86_64"
+	}
+	bootMode := h.BootMode
+	if bootMode == "" {
+		bootMode = "uefi"
+	}
+	res, err := s.db.Exec(`
+		INSERT INTO hosts (name, room_id, primary_mac, ip_address, image_id, arch, boot_mode,
+		                   manufacturer, product_name, serial_number, cpu_model, ram_bytes, disk_model, disk_size_bytes)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, h.Name, h.RoomID, mac, h.IPAddress, h.ImageID, arch, bootMode,
+		h.Manufacturer, h.ProductName, h.SerialNumber, h.CPUModel, h.RAMBytes, h.DiskModel, h.DiskSizeBytes)
+	if err != nil {
+		return nil, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return nil, err
+	}
+	if len(h.NICs) > 0 {
+		_ = s.UpsertHostNICs(id, h.NICs)
+	} else {
+		_ = s.UpsertHostNICs(id, []models.HostNIC{{MACAddress: mac, IsPrimary: true}})
+	}
+	return s.GetHost(id)
+}
+
+func (s *Store) UpdateHost(id int64, h *models.Host) (*models.Host, error) {
+	mac := NormalizeMAC(h.PrimaryMAC)
+	_, err := s.db.Exec(`
+		UPDATE hosts
+		SET name = ?, room_id = ?, primary_mac = ?, ip_address = ?, image_id = ?, arch = ?, boot_mode = ?,
+		    manufacturer = ?, product_name = ?, serial_number = ?, cpu_model = ?, ram_bytes = ?,
+		    disk_model = ?, disk_size_bytes = ?, updated_at = CURRENT_TIMESTAMP
+		WHERE id = ?
+	`, h.Name, h.RoomID, mac, h.IPAddress, h.ImageID, h.Arch, h.BootMode,
+		h.Manufacturer, h.ProductName, h.SerialNumber, h.CPUModel, h.RAMBytes,
+		h.DiskModel, h.DiskSizeBytes, id)
+	if err != nil {
+		return nil, err
+	}
+	if len(h.NICs) > 0 {
+		_ = s.UpsertHostNICs(id, h.NICs)
+	}
+	return s.GetHost(id)
+}
+
+func (s *Store) UpdateHostInventory(id int64, ip, arch, bootMode, mfg, product, serial, cpu string, ram int64, diskModel string, diskSize int64, nics []models.HostNIC) error {
+	_, err := s.db.Exec(`
+		UPDATE hosts
+		SET ip_address = COALESCE(NULLIF(?, ''), ip_address),
+		    arch = COALESCE(NULLIF(?, ''), arch),
+		    boot_mode = COALESCE(NULLIF(?, ''), boot_mode),
+		    manufacturer = COALESCE(NULLIF(?, ''), manufacturer),
+		    product_name = COALESCE(NULLIF(?, ''), product_name),
+		    serial_number = COALESCE(NULLIF(?, ''), serial_number),
+		    cpu_model = COALESCE(NULLIF(?, ''), cpu_model),
+		    ram_bytes = CASE WHEN ? > 0 THEN ? ELSE ram_bytes END,
+		    disk_model = COALESCE(NULLIF(?, ''), disk_model),
+		    disk_size_bytes = CASE WHEN ? > 0 THEN ? ELSE disk_size_bytes END,
+		    last_seen_at = CURRENT_TIMESTAMP,
+		    updated_at = CURRENT_TIMESTAMP
+		WHERE id = ?
+	`, ip, arch, bootMode, mfg, product, serial, cpu, ram, ram, diskModel, diskSize, diskSize, id)
+	if err != nil {
+		return err
+	}
+	if len(nics) > 0 {
+		return s.UpsertHostNICs(id, nics)
+	}
+	return nil
+}
+
+func (s *Store) TouchHostSeen(id int64, ip string) {
+	_, _ = s.db.Exec(
+		`UPDATE hosts SET last_seen_at = CURRENT_TIMESTAMP, ip_address = COALESCE(NULLIF(?, ''), ip_address) WHERE id = ?`,
+		strings.TrimSpace(ip), id,
+	)
+}
+
+func (s *Store) DeleteHost(id int64) error {
+	_, err := s.db.Exec(`DELETE FROM hosts WHERE id = ?`, id)
+	return err
+}
+
+func (s *Store) ListHostNICs(hostID int64) ([]models.HostNIC, error) {
+	rows, err := s.db.Query(`
+		SELECT id, host_id, mac_address, interface_name, link_speed_mbps, driver, is_primary, last_carrier
+		FROM host_nics WHERE host_id = ? ORDER BY is_primary DESC, id ASC
+	`, hostID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var nics []models.HostNIC
+	for rows.Next() {
+		var n models.HostNIC
+		var isPrim, carrier int
+		if err := rows.Scan(&n.ID, &n.HostID, &n.MACAddress, &n.InterfaceName, &n.LinkSpeedMbps, &n.Driver, &isPrim, &carrier); err != nil {
+			return nil, err
+		}
+		n.IsPrimary = isPrim == 1
+		n.LastCarrier = carrier == 1
+		nics = append(nics, n)
+	}
+	return nics, rows.Err()
+}
+
+func (s *Store) UpsertHostNICs(hostID int64, nics []models.HostNIC) error {
+	for _, n := range nics {
+		mac := NormalizeMAC(n.MACAddress)
+		if mac == "" {
+			continue
+		}
+		isPrim := 0
+		if n.IsPrimary {
+			isPrim = 1
+		}
+		carrier := 0
+		if n.LastCarrier {
+			carrier = 1
+		}
+		_, err := s.db.Exec(`
+			INSERT INTO host_nics (host_id, mac_address, interface_name, link_speed_mbps, driver, is_primary, last_carrier)
+			VALUES (?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(host_id, mac_address) DO UPDATE SET
+				interface_name = COALESCE(NULLIF(excluded.interface_name, ''), host_nics.interface_name),
+				link_speed_mbps = CASE WHEN excluded.link_speed_mbps > 0 THEN excluded.link_speed_mbps ELSE host_nics.link_speed_mbps END,
+				driver = COALESCE(NULLIF(excluded.driver, ''), host_nics.driver),
+				is_primary = excluded.is_primary,
+				last_carrier = excluded.last_carrier
+		`, hostID, mac, n.InterfaceName, n.LinkSpeedMbps, n.Driver, isPrim, carrier)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanHost(rs rowScanner) (*models.Host, error) {
+	var h models.Host
+	var roomID, imageID sql.NullInt64
+	var lastSeen sql.NullTime
+	err := rs.Scan(
+		&h.ID, &h.Name, &roomID, &h.RoomName, &h.PrimaryMAC, &h.IPAddress,
+		&imageID, &h.Arch, &h.BootMode, &h.Manufacturer, &h.ProductName, &h.SerialNumber,
+		&h.CPUModel, &h.RAMBytes, &h.DiskModel, &h.DiskSizeBytes, &lastSeen,
+		&h.CreatedAt, &h.UpdatedAt,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if roomID.Valid {
+		v := roomID.Int64
+		h.RoomID = &v
+	}
+	if imageID.Valid {
+		v := imageID.Int64
+		h.ImageID = &v
+	}
+	if lastSeen.Valid {
+		t := lastSeen.Time
+		h.LastSeenAt = &t
+	}
+	return &h, nil
+}
