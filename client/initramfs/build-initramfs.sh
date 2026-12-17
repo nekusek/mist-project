@@ -19,15 +19,22 @@ docker export "${CID}" | tar -C "${WORK_DIR}/rootfs" -xf -
 if [ -d "${OUT_DIR}/modules/lib/modules" ]; then
     rm -rf "${WORK_DIR}/rootfs/lib/modules"
     cp -a "${OUT_DIR}/modules/lib/modules" "${WORK_DIR}/rootfs/lib/modules"
-    KVER="$(ls -1 "${WORK_DIR}/rootfs/lib/modules" | head -n1)"
-    if [ -n "${KVER}" ] && command -v depmod >/dev/null 2>&1; then
-        depmod -b "${WORK_DIR}/rootfs" "${KVER}"
+    KVER="$(find "${WORK_DIR}/rootfs/lib/modules" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | head -n1)"
+    if [ -n "${KVER}" ]; then
+        rm -rf \
+            "${WORK_DIR}/rootfs/lib/modules/${KVER}/kernel/sound" \
+            "${WORK_DIR}/rootfs/lib/modules/${KVER}/kernel/drivers/gpu" \
+            "${WORK_DIR}/rootfs/lib/modules/${KVER}/kernel/drivers/media"
+        if command -v depmod >/dev/null 2>&1; then
+            depmod -b "${WORK_DIR}/rootfs" "${KVER}"
+        fi
     fi
 fi
 
+chmod -R u+rX "${WORK_DIR}/rootfs"
 (
     cd "${WORK_DIR}/rootfs"
-    find . -print0 | cpio --null -ov --format=newc 2>/dev/null | zstd -T0 -19 -o "${OUT_DIR}/tftp/initramfs-mist.cpio.zst"
+    find . -print0 | cpio --null -o --format=newc --owner=+0:+0 | zstd -T0 -19 -o "${OUT_DIR}/tftp/initramfs-mist.cpio.zst"
 )
 
 echo "Built initramfs -> ${OUT_DIR}/tftp/initramfs-mist.cpio.zst"
