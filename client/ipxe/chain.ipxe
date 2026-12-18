@@ -11,12 +11,15 @@ goto retry_dhcp
 
 :net_ok
 isset ${proxydhcp/next-server} && set mist_ip ${proxydhcp/next-server} || set mist_ip ${next-server}
-isset ${mist_port} || set mist_port 8080
 
-echo Mist Project iPXE (${platform}/${buildarch}) -> ${mist_ip}:${mist_port} [MAC: ${netX/mac}]
-chain --autofree http://${mist_ip}:${mist_port}/api/v1/ipxe/boot?mac=${netX/mac}&bootif=${netX/mac}&arch=${buildarch}&mode=${platform} || goto boot_failed
+echo Mist Project iPXE (${platform}/${buildarch}) -> ${mist_ip} [MAC: ${netX/mac}]
+chain --autofree http://${mist_ip}:80/api/v1/ipxe/boot?mac=${netX/mac}&bootif=${netX/mac}&arch=${buildarch}&mode=${platform} || goto try_8080
+goto boot_failed
+
+:try_8080
+chain --autofree http://${mist_ip}:8080/api/v1/ipxe/boot?mac=${netX/mac}&bootif=${netX/mac}&arch=${buildarch}&mode=${platform} || goto boot_failed
 
 :boot_failed
-echo Failed to contact Mist server at http://${mist_ip}:${mist_port}
+echo Failed to contact Mist server at http://${mist_ip} (ports 80 and 8080)
 sleep 5
 goto retry_dhcp

@@ -40,5 +40,5 @@ Mist uses `dnsmasq` in **ProxyDHCP** mode so it never conflicts with your existi
 | :--- | :--- | :--- |
 | `67/udp`, `4011/udp` | `dnsmasq` | ProxyDHCP discovery & PXE boot options |
 | `69/udp` | `dnsmasq` | TFTP delivery of `snponly.efi`, `ipxe.efi`, `undionly.kpxe` |
-| `8080/tcp` (or custom) | `mist` | Web UI, REST API, WebSockets, iPXE HTTP boot & Unicast streaming |
+| `80/tcp` (or custom) | `mist` | Web UI, REST API, WebSockets, iPXE HTTP boot & Unicast streaming |
 | `9000-9100/udp` | `udp-sender` | Multicast data & control ports |

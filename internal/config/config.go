@@ -27,8 +27,8 @@ type Config struct {
 func Default() *Config {
 	dataDir := "/var/lib/mist"
 	return &Config{
-		ListenAddr:    ":8080",
-		PublicURL:     "http://localhost:8080",
+		ListenAddr:    ":80",
+		PublicURL:     "http://localhost",
 		DataDir:       dataDir,
 		ImagesDir:     filepath.Join(dataDir, "images"),
 		TFTPDir:       filepath.Join(dataDir, "tftp"),

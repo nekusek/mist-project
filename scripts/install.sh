@@ -218,7 +218,7 @@ SELECTED_IFACE="$(ui_choose "Select primary network interface for PXE/Multicast:
 
 DETECTED_IP="$(ip -4 -o addr show dev "${SELECTED_IFACE}" 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -n1)"
 SERVER_IP="$(ui_input "Server IP address" "${DETECTED_IP:-127.0.0.1}")"
-HTTP_PORT="$(ui_input "Web UI & HTTP boot port" "8080")"
+HTTP_PORT="$(ui_input "Web UI & HTTP boot port" "80")"
 IMAGES_DIR="$(ui_input "Images storage directory" "/var/lib/mist/images")"
 TFTP_DIR="$(ui_input "TFTP boot files directory" "/var/lib/mist/tftp")"
 
@@ -277,10 +277,15 @@ echo ""
 echo "[3/5] Writing configuration and creating admin user..."
 
 if [ ! -f /etc/mist/config.json ]; then
+    if [ "${HTTP_PORT}" = "80" ]; then
+        PUBLIC_URL_VAL="http://${SERVER_IP}"
+    else
+        PUBLIC_URL_VAL="http://${SERVER_IP}:${HTTP_PORT}"
+    fi
     cat > /etc/mist/config.json <<EOF
 {
   "listen_addr": ":${HTTP_PORT}",
-  "public_url": "http://${SERVER_IP}:${HTTP_PORT}",
+  "public_url": "${PUBLIC_URL_VAL}",
   "data_dir": "/var/lib/mist",
   "images_dir": "${IMAGES_DIR}",
   "tftp_dir": "${TFTP_DIR}",
