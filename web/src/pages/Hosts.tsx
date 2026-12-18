@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Download, Network, Pencil, Plus, Power, Trash2, Upload } from "lucide-react";
+import { Download, FileDown, FileUp, Network, Pencil, Plus, Power, ShieldCheck, Trash2, Upload, X } from "lucide-react";
 import { api } from "../api/client";
 import { Modal } from "../components/Modal";
 import type { DiskImage, Host, Room } from "../types";
@@ -18,16 +18,29 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
   const [search, setSearch] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Host | null>(null);
+  const [inspecting, setInspecting] = useState<Host | null>(null);
+  const [inspectTab, setInspectTab] = useState<"hw" | "nics" | "domain">("hw");
 
   const [name, setName] = useState("");
   const [primaryMAC, setPrimaryMAC] = useState("");
   const [roomID, setRoomID] = useState<string>("");
   const [imageID, setImageID] = useState<string>("");
   const [bootMode, setBootMode] = useState("uefi");
+  const [assetTag, setAssetTag] = useState("");
+  const [notes, setNotes] = useState("");
+  const [enabled, setEnabled] = useState(true);
+  const [adJoin, setADJoin] = useState(false);
+  const [adDomain, setADDomain] = useState("");
+  const [adOU, setADOU] = useState("");
+  const [hostnameChanger, setHostnameChanger] = useState(true);
 
   const [taskModal, setTaskModal] = useState<{ host: Host; mode: "deploy" | "capture" } | null>(null);
   const [taskImageID, setTaskImageID] = useState("");
   const [taskWake, setTaskWake] = useState(true);
+
+  const [csvModal, setCsvModal] = useState(false);
+  const [csvText, setCsvText] = useState("name,mac,room\nlab101-pc01,aa:bb:cc:dd:ee:01,Lab 101");
+  const [csvRoomID, setCsvRoomID] = useState("");
 
   const filtered = hosts.filter((h) => {
     if (filterRoom && String(h.room_id ?? "") !== filterRoom) return false;
@@ -37,6 +50,7 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
       h.name.toLowerCase().includes(q) ||
       h.primary_mac.toLowerCase().includes(q) ||
       (h.ip_address || "").toLowerCase().includes(q) ||
+      (h.asset_tag || "").toLowerCase().includes(q) ||
       (h.product_name || "").toLowerCase().includes(q)
     );
   });
@@ -48,6 +62,13 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
     setRoomID("");
     setImageID("");
     setBootMode("uefi");
+    setAssetTag("");
+    setNotes("");
+    setEnabled(true);
+    setADJoin(false);
+    setADDomain("");
+    setADOU("");
+    setHostnameChanger(true);
     setModalOpen(true);
   };
 
@@ -58,6 +79,13 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
     setRoomID(h.room_id ? String(h.room_id) : "");
     setImageID(h.image_id ? String(h.image_id) : "");
     setBootMode(h.boot_mode || "uefi");
+    setAssetTag(h.asset_tag || "");
+    setNotes(h.notes || "");
+    setEnabled(h.enabled ?? true);
+    setADJoin(h.ad_join ?? false);
+    setADDomain(h.ad_domain || "");
+    setADOU(h.ad_ou || "");
+    setHostnameChanger(h.hostname_changer ?? true);
     setModalOpen(true);
   };
 
@@ -70,9 +98,17 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
       image_id: imageID ? Number(imageID) : null,
       boot_mode: bootMode,
       arch: "x86_64",
+      asset_tag: assetTag,
+      notes,
+      enabled,
+      ad_join: adJoin,
+      ad_domain: adDomain,
+      ad_ou: adOU,
+      hostname_changer: hostnameChanger,
     };
     if (editing) {
-      await api.updateHost(editing.id, payload);
+      const upd = await api.updateHost(editing.id, payload);
+      if (inspecting?.id === upd.id) setInspecting(upd);
       onNotify(`Host "${name}" updated`);
     } else {
       await api.createHost(payload);
@@ -104,6 +140,14 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
     onRefresh();
   };
 
+  const importCSV = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = await api.importHostsCSV(csvText, csvRoomID ? Number(csvRoomID) : null);
+    onNotify(`Imported ${res.imported} hosts`);
+    setCsvModal(false);
+    onRefresh();
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -111,13 +155,13 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search host, MAC, IP..."
-            className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm w-60"
+            placeholder="Search host, MAC, IP, asset tag..."
+            className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm w-64"
           />
           <select
             value={filterRoom}
             onChange={(e) => setFilterRoom(e.target.value)}
-            className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm"
+            className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
           >
             <option value="">All Rooms</option>
             {rooms.map((r) => (
@@ -125,41 +169,67 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
             ))}
           </select>
         </div>
-        <button
-          onClick={openCreate}
-          className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white px-3.5 py-2 text-sm font-medium cursor-pointer"
-        >
-          <Plus className="w-4 h-4" /> Add Host
-        </button>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href="/api/v1/hosts/export"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 px-3 py-2 text-xs font-medium"
+          >
+            <FileDown className="w-4 h-4" /> Export CSV
+          </a>
+          <button
+            onClick={() => setCsvModal(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 px-3 py-2 text-xs font-medium cursor-pointer"
+          >
+            <FileUp className="w-4 h-4" /> Import CSV
+          </button>
+          <button
+            onClick={openCreate}
+            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 text-sm font-medium cursor-pointer"
+          >
+            <Plus className="w-4 h-4" /> Add Host
+          </button>
+        </div>
       </div>
 
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto">
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto shadow-xs">
         <table className="w-full text-left text-sm">
-          <thead className="border-b border-slate-200 dark:border-slate-800 text-xs uppercase text-slate-500">
+          <thead className="border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase tracking-wider text-slate-500">
             <tr>
-              <th className="px-4 py-3">Host</th>
-              <th className="px-4 py-3">Room</th>
+              <th className="px-4 py-3">Workstation</th>
+              <th className="px-4 py-3">Lab / Room</th>
               <th className="px-4 py-3">NICs (Dual-NIC)</th>
-              <th className="px-4 py-3">Hardware</th>
+              <th className="px-4 py-3">Hardware & Disk</th>
+              <th className="px-4 py-3">AD / Tag</th>
               <th className="px-4 py-3 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
             {filtered.map((h) => (
-              <tr key={h.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+              <tr
+                key={h.id}
+                onClick={() => { setInspecting(h); setInspectTab("hw"); }}
+                className="hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
+              >
                 <td className="px-4 py-3">
-                  <div className="font-semibold">{h.name}</div>
-                  <div className="text-xs font-mono text-slate-500">{h.primary_mac} • {h.ip_address || "no IP"}</div>
+                  <div className="font-semibold flex items-center gap-2">
+                    <span className={`h-2 w-2 rounded-full ${h.enabled ? "bg-emerald-500" : "bg-slate-400"}`} />
+                    {h.name}
+                    <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">
+                      {h.boot_mode}
+                    </span>
+                  </div>
+                  <div className="text-xs font-mono text-slate-500 mt-0.5">{h.primary_mac} • {h.ip_address || "no IP"}</div>
                 </td>
                 <td className="px-4 py-3 text-xs">
                   {h.room_name || <span className="text-slate-400">Unassigned</span>}
                 </td>
                 <td className="px-4 py-3">
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap gap-1">
                     {(h.nics && h.nics.length > 0 ? h.nics : [{ id: 0, host_id: h.id, mac_address: h.primary_mac, interface_name: "pxe", link_speed_mbps: 0, driver: "", is_primary: true, last_carrier: false }]).map((n) => (
                       <span
                         key={n.mac_address}
-                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 px-2 py-0.5 text-xs font-mono"
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 px-2 py-0.5 text-[11px] font-mono"
                       >
                         <Network className={`w-3 h-3 ${n.last_carrier ? "text-emerald-500" : "text-slate-400"}`} />
                         {n.interface_name || "nic"} {n.link_speed_mbps > 0 ? `${n.link_speed_mbps >= 1000 ? `${n.link_speed_mbps / 1000}G` : `${n.link_speed_mbps}M`}` : ""}
@@ -171,13 +241,21 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
                   <div>{h.product_name || "—"}</div>
                   <div>{h.disk_model ? `${h.disk_model} (${formatBytes(h.disk_size_bytes)})` : "—"}</div>
                 </td>
-                <td className="px-4 py-3 text-right">
+                <td className="px-4 py-3 text-xs">
+                  {h.asset_tag && <span className="font-mono text-slate-500 mr-2">#{h.asset_tag}</span>}
+                  {h.ad_join && (
+                    <span className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded bg-indigo-500/10 text-indigo-500">
+                      <ShieldCheck className="w-3 h-3" /> AD
+                    </span>
+                  )}
+                </td>
+                <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                   <div className="inline-flex items-center gap-1">
                     <button
                       title="Wake-on-LAN"
                       onClick={async () => {
                         await api.wakeHost(h.id);
-                        onNotify(`WoL packet sent to ${h.name}`);
+                        onNotify(`WoL sent to ${h.name}`);
                       }}
                       className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-emerald-500 cursor-pointer"
                     >
@@ -209,6 +287,7 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
                       onClick={async () => {
                         if (!confirm(`Delete host "${h.name}"?`)) return;
                         await api.deleteHost(h.id);
+                        if (inspecting?.id === h.id) setInspecting(null);
                         onNotify(`Host "${h.name}" deleted`);
                         onRefresh();
                       }}
@@ -222,8 +301,8 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
             ))}
             {filtered.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
-                  No hosts found. PXE-boot a machine and select "Register" or add one manually.
+                <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
+                  No hosts found. PXE-boot a machine and choose Quick/Full Registration, or import a CSV.
                 </td>
               </tr>
             )}
@@ -231,36 +310,138 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
         </table>
       </div>
 
-      <Modal title={editing ? "Edit Host" : "Add Host"} open={modalOpen} onClose={() => setModalOpen(false)}>
-        <form onSubmit={saveHost} className="space-y-3">
-          <div>
-            <label className="block text-xs font-medium mb-1">Hostname</label>
-            <input
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="lab101-pc01"
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            />
+      {inspecting && (
+        <div className="fixed inset-0 z-40 flex justify-end bg-slate-950/50 backdrop-blur-xs" onClick={() => setInspecting(null)}>
+          <div
+            className="w-full max-w-lg bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 h-full overflow-y-auto p-6 space-y-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between">
+              <div>
+                <h3 className="text-lg font-bold">{inspecting.name}</h3>
+                <p className="text-xs font-mono text-slate-500">{inspecting.primary_mac} • {inspecting.room_name || "Unassigned"}</p>
+              </div>
+              <button onClick={() => setInspecting(null)} className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 text-xs font-medium">
+              {(["hw", "nics", "domain"] as const).map((t) => (
+                <button
+                  key={t}
+                  onClick={() => setInspectTab(t)}
+                  className={`px-3 py-1.5 rounded-lg cursor-pointer ${
+                    inspectTab === t ? "bg-indigo-600 text-white" : "text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  }`}
+                >
+                  {t === "hw" ? "Hardware & Inventory" : t === "nics" ? "Dual-NIC Links" : "AD & Actions"}
+                </button>
+              ))}
+            </div>
+
+            {inspectTab === "hw" && (
+              <div className="space-y-3 text-xs">
+                {[
+                  ["Manufacturer", inspecting.manufacturer || "—"],
+                  ["Product / Board", inspecting.product_name || "—"],
+                  ["Serial Number", inspecting.serial_number || "—"],
+                  ["CPU", inspecting.cpu_model || "—"],
+                  ["RAM", inspecting.ram_bytes > 0 ? formatBytes(inspecting.ram_bytes) : "—"],
+                  ["Primary Disk", inspecting.disk_model ? `${inspecting.disk_model} (${formatBytes(inspecting.disk_size_bytes)})` : "—"],
+                  ["Architecture", `${inspecting.arch} / ${inspecting.boot_mode.toUpperCase()}`],
+                  ["Asset Tag", inspecting.asset_tag || "—"],
+                  ["Last Seen", inspecting.last_seen_at ? new Date(inspecting.last_seen_at).toLocaleString() : "Never"],
+                ].map(([k, v]) => (
+                  <div key={k} className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800/70">
+                    <span className="text-slate-500">{k}</span>
+                    <span className="font-medium text-right">{v}</span>
+                  </div>
+                ))}
+                {inspecting.notes && (
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-950 p-3 text-slate-600 dark:text-slate-300">
+                    {inspecting.notes}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {inspectTab === "nics" && (
+              <div className="space-y-3">
+                {(inspecting.nics ?? []).map((n) => (
+                  <div key={n.mac_address} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 text-xs space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold font-mono">{n.interface_name || "nic"}</span>
+                      <span className={`px-2 py-0.5 rounded-full ${n.last_carrier ? "bg-emerald-500/15 text-emerald-500" : "bg-slate-500/15 text-slate-500"}`}>
+                        {n.last_carrier ? "Link UP" : "No Carrier"}
+                      </span>
+                    </div>
+                    <div className="font-mono text-slate-500">MAC: {n.mac_address}</div>
+                    <div className="text-slate-500">Driver: {n.driver || "—"} • Speed: {n.link_speed_mbps > 0 ? `${n.link_speed_mbps} Mbps` : "—"}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {inspectTab === "domain" && (
+              <div className="space-y-4 text-xs">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Hostname Changer</span>
+                    <span className="font-semibold">{inspecting.hostname_changer ? "Enabled" : "Disabled"}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-500">Active Directory Join</span>
+                    <span className="font-semibold">{inspecting.ad_join ? inspecting.ad_domain : "Disabled"}</span>
+                  </div>
+                  {inspecting.ad_ou && (
+                    <div className="font-mono text-slate-500 break-all">OU: {inspecting.ad_ou}</div>
+                  )}
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    onClick={async () => { await api.wakeHost(inspecting.id); onNotify(`WoL sent to ${inspecting.name}`); }}
+                    className="rounded-xl border border-slate-300 dark:border-slate-700 py-2 font-medium cursor-pointer"
+                  >
+                    Wake-on-LAN
+                  </button>
+                  <button
+                    disabled={images.length === 0}
+                    onClick={() => openTask(inspecting, "deploy")}
+                    className="rounded-xl bg-indigo-600 text-white py-2 font-medium cursor-pointer"
+                  >
+                    Deploy
+                  </button>
+                  <button
+                    disabled={images.length === 0}
+                    onClick={() => openTask(inspecting, "capture")}
+                    className="rounded-xl bg-amber-600 text-white py-2 font-medium cursor-pointer"
+                  >
+                    Capture
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
-          <div>
-            <label className="block text-xs font-medium mb-1">Primary MAC Address</label>
-            <input
-              required
-              value={primaryMAC}
-              onChange={(e) => setPrimaryMAC(e.target.value)}
-              placeholder="aa:bb:cc:dd:ee:ff"
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
-            />
+        </div>
+      )}
+
+      <Modal title={editing ? "Edit Workstation" : "Add Workstation"} open={modalOpen} onClose={() => setModalOpen(false)}>
+        <form onSubmit={saveHost} className="space-y-3 max-h-[75vh] overflow-y-auto pr-1">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium mb-1">Hostname</label>
+              <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="lab101-pc01" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Primary MAC</label>
+              <input required value={primaryMAC} onChange={(e) => setPrimaryMAC(e.target.value)} placeholder="aa:bb:cc:dd:ee:ff" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono" />
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium mb-1">Room</label>
-              <select
-                value={roomID}
-                onChange={(e) => setRoomID(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              >
+              <label className="block text-xs font-medium mb-1">Room / Lab</label>
+              <select value={roomID} onChange={(e) => setRoomID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
                 <option value="">Unassigned</option>
                 {rooms.map((r) => (
                   <option key={r.id} value={r.id}>{r.name}</option>
@@ -269,36 +450,76 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
             </div>
             <div>
               <label className="block text-xs font-medium mb-1">Boot Mode</label>
-              <select
-                value={bootMode}
-                onChange={(e) => setBootMode(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              >
+              <select value={bootMode} onChange={(e) => setBootMode(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
                 <option value="uefi">UEFI (snponly.efi)</option>
                 <option value="bios">Legacy BIOS (undionly.kpxe)</option>
               </select>
             </div>
           </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium mb-1">Assigned Image</label>
+              <select value={imageID} onChange={(e) => setImageID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
+                <option value="">Inherit Room Default</option>
+                {images.map((i) => (
+                  <option key={i.id} value={i.id}>{i.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Asset Tag</label>
+              <input value={assetTag} onChange={(e) => setAssetTag(e.target.value)} placeholder="INV-2026-01" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono" />
+            </div>
+          </div>
           <div>
-            <label className="block text-xs font-medium mb-1">Assigned Image</label>
-            <select
-              value={imageID}
-              onChange={(e) => setImageID(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            >
-              <option value="">Inherit Room Default</option>
-              {images.map((i) => (
-                <option key={i.id} value={i.id}>{i.name}</option>
+            <label className="block text-xs font-medium mb-1">Notes</label>
+            <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Row 1, Desk 3" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+          </div>
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2.5">
+            <label className="flex items-center gap-2 text-xs font-medium">
+              <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+              Host Enabled (included in batch room deployments)
+            </label>
+            <label className="flex items-center gap-2 text-xs font-medium">
+              <input type="checkbox" checked={hostnameChanger} onChange={(e) => setHostnameChanger(e.target.checked)} />
+              FOG-style Hostname Changer metadata
+            </label>
+            <label className="flex items-center gap-2 text-xs font-medium">
+              <input type="checkbox" checked={adJoin} onChange={(e) => setADJoin(e.target.checked)} />
+              Active Directory Domain Join metadata
+            </label>
+            {adJoin && (
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <input value={adDomain} onChange={(e) => setADDomain(e.target.value)} placeholder="school.local" className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs" />
+                <input value={adOU} onChange={(e) => setADOU(e.target.value)} placeholder="OU=Labs,DC=school,DC=local" className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs" />
+              </div>
+            )}
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setModalOpen(false)} className="px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer">Cancel</button>
+            <button type="submit" className="px-4 py-1.5 text-sm rounded-lg bg-indigo-600 text-white font-medium cursor-pointer">Save</button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal title="Bulk Import Hosts (CSV)" open={csvModal} onClose={() => setCsvModal(false)}>
+        <form onSubmit={importCSV} className="space-y-3">
+          <div>
+            <label className="block text-xs font-medium mb-1">Fallback Room (if omitted in CSV)</label>
+            <select value={csvRoomID} onChange={(e) => setCsvRoomID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
+              <option value="">Unassigned</option>
+              {rooms.map((r) => (
+                <option key={r.id} value={r.id}>{r.name}</option>
               ))}
             </select>
           </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setModalOpen(false)} className="px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer">
-              Cancel
-            </button>
-            <button type="submit" className="px-4 py-1.5 text-sm rounded-lg bg-indigo-600 text-white font-medium cursor-pointer">
-              Save
-            </button>
+          <div>
+            <label className="block text-xs font-medium mb-1">CSV Rows (name,mac,room)</label>
+            <textarea rows={6} value={csvText} onChange={(e) => setCsvText(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 p-3 text-xs font-mono" />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setCsvModal(false)} className="px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer">Cancel</button>
+            <button type="submit" className="px-4 py-1.5 text-sm rounded-lg bg-indigo-600 text-white font-medium cursor-pointer">Import</button>
           </div>
         </form>
       </Modal>
@@ -311,14 +532,9 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
         <form onSubmit={submitTask} className="space-y-3">
           <div>
             <label className="block text-xs font-medium mb-1">Target Image</label>
-            <select
-              required
-              value={taskImageID}
-              onChange={(e) => setTaskImageID(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            >
+            <select required value={taskImageID} onChange={(e) => setTaskImageID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
               {images.map((i) => (
-                <option key={i.id} value={i.id}>{i.name}</option>
+                <option key={i.id} value={i.id}>{i.name}{i.is_protected ? " (Protected)" : ""}</option>
               ))}
             </select>
           </div>
@@ -327,12 +543,8 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
             Send Wake-on-LAN immediately
           </label>
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setTaskModal(null)} className="px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer">
-              Cancel
-            </button>
-            <button type="submit" className="px-4 py-1.5 text-sm rounded-lg bg-indigo-600 text-white font-medium cursor-pointer">
-              Queue Task
-            </button>
+            <button type="button" onClick={() => setTaskModal(null)} className="px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer">Cancel</button>
+            <button type="submit" className="px-4 py-1.5 text-sm rounded-lg bg-indigo-600 text-white font-medium cursor-pointer">Queue Task</button>
           </div>
         </form>
       </Modal>

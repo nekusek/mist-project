@@ -2,6 +2,7 @@ export interface User {
   id: number;
   username: string;
   role: string;
+  created_at?: string;
 }
 
 export interface AuthState {
@@ -50,6 +51,13 @@ export interface Host {
   ram_bytes: number;
   disk_model: string;
   disk_size_bytes: number;
+  notes: string;
+  asset_tag: string;
+  enabled: boolean;
+  ad_join: boolean;
+  ad_domain: string;
+  ad_ou: string;
+  hostname_changer: boolean;
   nics?: HostNIC[];
   last_seen_at: string | null;
 }
@@ -80,7 +88,11 @@ export interface DiskImage {
   slug: string;
   os_type: string;
   disk_layout: string;
+  image_type: string;
   resizable: boolean;
+  is_protected: boolean;
+  is_enabled: boolean;
+  zstd_level: number;
   size_bytes: number;
   compressed_bytes: number;
   compression: string;
@@ -132,6 +144,64 @@ export interface MulticastSession {
   speed_bps: number;
   error_message?: string;
   created_at: string;
+}
+
+export interface Snapin {
+  id: number;
+  name: string;
+  description: string;
+  run_with: string;
+  run_with_args: string;
+  command: string;
+  timeout_sec: number;
+  enabled: boolean;
+  created_at: string;
+}
+
+export interface ScheduledTask {
+  id: number;
+  name: string;
+  action: "wol" | "deploy" | "multicast_deploy";
+  target_type: "room" | "host";
+  target_id: number;
+  target_name?: string;
+  image_id: number | null;
+  image_name?: string;
+  schedule_type: "once" | "recurring";
+  run_at: string | null;
+  cron_expr: string;
+  wake_hosts: boolean;
+  enabled: boolean;
+  last_run_at: string | null;
+  created_at: string;
+}
+
+export interface AuditLog {
+  id: number;
+  username: string;
+  action: string;
+  target: string;
+  detail: string;
+  ip_address: string;
+  created_at: string;
+}
+
+export interface PXESettings {
+  menu_title: string;
+  timeout_sec: number;
+  default_item: string;
+  theme: string;
+  deploy_pin: string;
+  show_quick_image: boolean;
+  show_capture: boolean;
+  show_multicast: boolean;
+  show_diag: boolean;
+  use_background: boolean;
+}
+
+export interface BandwidthPoint {
+  ts: number;
+  bps: number;
 }
 
 export interface ServiceStatus {

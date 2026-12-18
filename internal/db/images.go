@@ -23,12 +23,13 @@ func Slugify(name string) string {
 	return s
 }
 
+const imageSelectCols = `
+	id, name, slug, os_type, disk_layout, image_type, resizable, is_protected, is_enabled, zstd_level,
+	size_bytes, compressed_bytes, compression, description, manifest_json, captured_at, created_at, updated_at
+`
+
 func (s *Store) ListImages() ([]models.Image, error) {
-	rows, err := s.db.Query(`
-		SELECT id, name, slug, os_type, disk_layout, resizable, size_bytes, compressed_bytes,
-		       compression, description, manifest_json, captured_at, created_at, updated_at
-		FROM images ORDER BY name ASC
-	`)
+	rows, err := s.db.Query(`SELECT ` + imageSelectCols + ` FROM images ORDER BY name ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -46,11 +47,7 @@ func (s *Store) ListImages() ([]models.Image, error) {
 }
 
 func (s *Store) GetImage(id int64) (*models.Image, error) {
-	row := s.db.QueryRow(`
-		SELECT id, name, slug, os_type, disk_layout, resizable, size_bytes, compressed_bytes,
-		       compression, description, manifest_json, captured_at, created_at, updated_at
-		FROM images WHERE id = ?
-	`, id)
+	row := s.db.QueryRow(`SELECT `+imageSelectCols+` FROM images WHERE id = ?`, id)
 	return scanImage(row)
 }
 
@@ -67,13 +64,17 @@ func (s *Store) CreateImage(img *models.Image) (*models.Image, error) {
 	if layout == "" {
 		layout = "gpt"
 	}
+	imgType := img.ImageType
+	if imgType == "" {
+		imgType = "single_disk_resizable"
+	}
 	comp := img.Compression
 	if comp == "" {
 		comp = "zstd"
 	}
-	resizable := 0
-	if img.Resizable {
-		resizable = 1
+	zstdLevel := img.ZstdLevel
+	if zstdLevel < 1 || zstdLevel > 19 {
+		zstdLevel = 3
 	}
 	manifestStr := "{}"
 	if img.Manifest != nil {
@@ -83,9 +84,9 @@ func (s *Store) CreateImage(img *models.Image) (*models.Image, error) {
 	}
 
 	res, err := s.db.Exec(`
-		INSERT INTO images (name, slug, os_type, disk_layout, resizable, compression, description, manifest_json)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-	`, img.Name, slug, osType, layout, resizable, comp, img.Description, manifestStr)
+		INSERT INTO images (name, slug, os_type, disk_layout, image_type, resizable, is_protected, is_enabled, zstd_level, compression, description, manifest_json)
+		VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+	`, img.Name, slug, osType, layout, imgType, boolToInt(img.Resizable), boolToInt(img.IsProtected), zstdLevel, comp, img.Description, manifestStr)
 	if err != nil {
 		return nil, err
 	}
@@ -97,14 +98,19 @@ func (s *Store) CreateImage(img *models.Image) (*models.Image, error) {
 }
 
 func (s *Store) UpdateImage(id int64, img *models.Image) (*models.Image, error) {
-	resizable := 0
-	if img.Resizable {
-		resizable = 1
+	imgType := img.ImageType
+	if imgType == "" {
+		imgType = "single_disk_resizable"
+	}
+	zstdLevel := img.ZstdLevel
+	if zstdLevel < 1 || zstdLevel > 19 {
+		zstdLevel = 3
 	}
 	_, err := s.db.Exec(`
-		UPDATE images SET name = ?, os_type = ?, disk_layout = ?, resizable = ?, description = ?, updated_at = CURRENT_TIMESTAMP
+		UPDATE images
+		SET name = ?, os_type = ?, disk_layout = ?, image_type = ?, resizable = ?, is_protected = ?, is_enabled = ?, zstd_level = ?, description = ?, updated_at = CURRENT_TIMESTAMP
 		WHERE id = ?
-	`, img.Name, img.OSType, img.DiskLayout, resizable, img.Description, id)
+	`, img.Name, img.OSType, img.DiskLayout, imgType, boolToInt(img.Resizable), boolToInt(img.IsProtected), boolToInt(img.IsEnabled), zstdLevel, img.Description, id)
 	if err != nil {
 		return nil, err
 	}
@@ -132,11 +138,12 @@ func (s *Store) DeleteImage(id int64) error {
 
 func scanImage(rs rowScanner) (*models.Image, error) {
 	var img models.Image
-	var resizable int
+	var resizable, isProtected, isEnabled int
 	var manifestStr string
 	var capturedAt sql.NullTime
 	err := rs.Scan(
-		&img.ID, &img.Name, &img.Slug, &img.OSType, &img.DiskLayout, &resizable,
+		&img.ID, &img.Name, &img.Slug, &img.OSType, &img.DiskLayout, &img.ImageType,
+		&resizable, &isProtected, &isEnabled, &img.ZstdLevel,
 		&img.SizeBytes, &img.CompressedBytes, &img.Compression, &img.Description,
 		&manifestStr, &capturedAt, &img.CreatedAt, &img.UpdatedAt,
 	)
@@ -144,6 +151,8 @@ func scanImage(rs rowScanner) (*models.Image, error) {
 		return nil, err
 	}
 	img.Resizable = resizable == 1
+	img.IsProtected = isProtected == 1
+	img.IsEnabled = isEnabled == 1
 	if capturedAt.Valid {
 		t := capturedAt.Time
 		img.CapturedAt = &t

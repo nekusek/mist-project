@@ -29,6 +29,7 @@ export MIST_AGENT_TOKEN=""
 export MIST_TASK_TYPE=""
 export MIST_IMAGE_SLUG=""
 export MIST_RESIZABLE="true"
+export MIST_ZSTD_LEVEL="3"
 export MIST_MCAST_ADDR=""
 export MIST_MCAST_PORT=""
 export MIST_MCAST_SESSION=""
@@ -44,6 +45,7 @@ for arg in $(cat /proc/cmdline); do
         mist_task_type=*) export MIST_TASK_TYPE="${arg#mist_task_type=}" ;;
         mist_image_slug=*) export MIST_IMAGE_SLUG="${arg#mist_image_slug=}" ;;
         mist_resizable=*) export MIST_RESIZABLE="${arg#mist_resizable=}" ;;
+        mist_zstd_level=*) export MIST_ZSTD_LEVEL="${arg#mist_zstd_level=}" ;;
         mist_mcast_addr=*) export MIST_MCAST_ADDR="${arg#mist_mcast_addr=}" ;;
         mist_mcast_port=*) export MIST_MCAST_PORT="${arg#mist_mcast_port=}" ;;
         mist_mcast_session=*) export MIST_MCAST_SESSION="${arg#mist_mcast_session=}" ;;
@@ -64,6 +66,12 @@ RC=0
 case "${MIST_TASK_TYPE}" in
     register)
         /usr/local/bin/task-register.sh || RC=$?
+        ;;
+    interactive_register)
+        /usr/local/bin/task-interactive-reg.sh || RC=$?
+        ;;
+    diag)
+        /usr/local/bin/task-diag.sh || RC=$?
         ;;
     capture)
         /usr/local/bin/task-capture.sh || RC=$?

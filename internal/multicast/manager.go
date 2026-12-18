@@ -259,6 +259,7 @@ func (m *Manager) runSession(ctx context.Context, ms *models.MulticastSession, i
 							speed = int64(float64(partSent) / elapsed)
 						}
 						pct := calcPct(sentPriorParts+partSent, totalBytes)
+						m.hub.RecordBandwidth(speed)
 						_ = m.store.UpdateMulticastSession(ms.ID, "running", clientsConnected, partNum, pct, speed, pid, "")
 						m.broadcastSession(ms.ID)
 					}

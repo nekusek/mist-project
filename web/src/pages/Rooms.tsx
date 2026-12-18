@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Pencil, Plus, Power, Radio, Trash2 } from "lucide-react";
+import { Ban, Download, FolderCheck, Pencil, Plus, Power, Radio, Trash2 } from "lucide-react";
 import { api } from "../api/client";
 import { Modal } from "../components/Modal";
 import type { DiskImage, MulticastDefaults, NetInterfaceInfo, Room } from "../types";
@@ -31,6 +31,10 @@ export function Rooms({ rooms, images, interfaces, mcastDefaults, onRefresh, onN
   const [maxBitrate, setMaxBitrate] = useState("");
   const [ttl, setTTL] = useState(1);
   const [wakeHosts, setWakeHosts] = useState(true);
+
+  const [batchRoom, setBatchRoom] = useState<{ room: Room; mode: "unicast" | "assign" } | null>(null);
+  const [batchImageID, setBatchImageID] = useState("");
+  const [batchWake, setBatchWake] = useState(true);
 
   const openCreate = () => {
     setEditing(null);
@@ -101,83 +105,139 @@ export function Rooms({ rooms, images, interfaces, mcastDefaults, onRefresh, onN
     onRefresh();
   };
 
-  const handleWakeRoom = async (r: Room) => {
-    const res = await api.wakeRoom(r.id);
-    onNotify(`Sent Wake-on-LAN to ${res.woken_hosts}/${res.total_hosts} hosts in ${r.name}`);
-  };
-
-  const handleDelete = async (r: Room) => {
-    if (!confirm(`Delete room "${r.name}"? Hosts will remain unassigned.`)) return;
-    await api.deleteRoom(r.id);
-    onNotify(`Room "${r.name}" deleted`);
+  const submitBatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!batchRoom) return;
+    if (batchRoom.mode === "unicast") {
+      const res = await api.deployRoomAll(batchRoom.room.id, Number(batchImageID), batchWake);
+      onNotify(`Queued Unicast deploy for ${res.queued}/${res.total} hosts in ${batchRoom.room.name}`);
+    } else {
+      await api.assignRoomImage(batchRoom.room.id, Number(batchImageID));
+      onNotify(`Assigned default image to ${batchRoom.room.name} and all its hosts`);
+    }
+    setBatchRoom(null);
     onRefresh();
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold">Computer Labs / Rooms</h2>
-          <p className="text-xs text-slate-500">Group hosts by lab, manage Wake-on-LAN, and start room-wide Multicast deploys.</p>
+          <h2 className="text-xl font-bold tracking-tight">Rooms & Lab Groups</h2>
+          <p className="text-xs text-slate-500">Group workstations by classroom for Multicast, batch Unicast, Wake-on-LAN, and image assignment.</p>
         </div>
         <button
           onClick={openCreate}
-          className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white px-3.5 py-2 text-sm font-medium cursor-pointer"
+          className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 text-sm font-medium shadow-xs cursor-pointer"
         >
-          <Plus className="w-4 h-4" /> Add Room
+          <Plus className="w-4 h-4" /> New Room / Group
         </button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
         {rooms.map((r) => {
           const defImg = images.find((i) => i.id === r.default_image_id);
           return (
             <div
               key={r.id}
-              className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col justify-between gap-4"
+              className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col justify-between gap-4 shadow-xs"
             >
               <div>
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <h3 className="font-semibold text-base">{r.name}</h3>
+                    <h3 className="font-bold text-base">{r.name}</h3>
                     <p className="text-xs text-slate-500 mt-0.5">{r.description || "No description"}</p>
                   </div>
-                  <span className="rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 px-2.5 py-0.5 text-xs font-medium">
+                  <span className="rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 px-2.5 py-0.5 text-xs font-semibold">
                     {r.host_count ?? 0} hosts
                   </span>
                 </div>
 
-                <div className="mt-4 space-y-1.5 text-xs text-slate-600 dark:text-slate-400">
-                  <div>Subnet: <span className="font-mono">{r.subnet_cidr || "—"}</span></div>
-                  <div>WoL Broadcast: <span className="font-mono">{r.broadcast_ip}</span></div>
-                  <div>Default Image: <span className="font-medium text-slate-800 dark:text-slate-200">{defImg ? defImg.name : "None"}</span></div>
+                <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
+                  <div className="rounded-lg bg-slate-50 dark:bg-slate-950/60 p-2.5">
+                    <span className="text-slate-500 block text-[11px]">Subnet</span>
+                    <span className="font-mono font-medium">{r.subnet_cidr || "—"}</span>
+                  </div>
+                  <div className="rounded-lg bg-slate-50 dark:bg-slate-950/60 p-2.5">
+                    <span className="text-slate-500 block text-[11px]">WoL Broadcast</span>
+                    <span className="font-mono font-medium">{r.broadcast_ip}</span>
+                  </div>
+                </div>
+
+                <div className="mt-2.5 rounded-lg bg-slate-50 dark:bg-slate-950/60 px-3 py-2 text-xs flex items-center justify-between">
+                  <span className="text-slate-500">Default Image</span>
+                  <span className="font-semibold truncate max-w-[180px]">{defImg ? defImg.name : "None"}</span>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
-                <button
-                  onClick={() => handleWakeRoom(r)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 px-2.5 py-1.5 text-xs font-medium cursor-pointer"
-                >
-                  <Power className="w-3.5 h-3.5 text-emerald-500" /> WoL All
-                </button>
-                <button
-                  onClick={() => openMulticast(r)}
-                  disabled={images.length === 0}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white px-2.5 py-1.5 text-xs font-medium cursor-pointer"
-                >
-                  <Radio className="w-3.5 h-3.5" /> Multicast Deploy
-                </button>
-                <div className="ml-auto flex items-center gap-1">
+              <div className="space-y-2 pt-3 border-t border-slate-200 dark:border-slate-800">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    onClick={async () => {
+                      const res = await api.wakeRoom(r.id);
+                      onNotify(`Sent Wake-on-LAN to ${res.woken_hosts}/${res.total_hosts} hosts in ${r.name}`);
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 py-1.5 text-xs font-medium cursor-pointer"
+                  >
+                    <Power className="w-3.5 h-3.5 text-emerald-500" /> WoL All
+                  </button>
+                  <button
+                    onClick={() => openMulticast(r)}
+                    disabled={images.length === 0}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white py-1.5 text-xs font-medium cursor-pointer"
+                  >
+                    <Radio className="w-3.5 h-3.5" /> Multicast
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5 text-xs">
+                  <button
+                    disabled={images.length === 0}
+                    onClick={() => {
+                      setBatchImageID(r.default_image_id ? String(r.default_image_id) : images[0] ? String(images[0].id) : "");
+                      setBatchWake(true);
+                      setBatchRoom({ room: r, mode: "unicast" });
+                    }}
+                    className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 py-1.5 font-medium disabled:opacity-40 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-indigo-500" /> Unicast All
+                  </button>
+                  <button
+                    disabled={images.length === 0}
+                    onClick={() => {
+                      setBatchImageID(r.default_image_id ? String(r.default_image_id) : images[0] ? String(images[0].id) : "");
+                      setBatchRoom({ room: r, mode: "assign" });
+                    }}
+                    title="Assign image to all hosts in room"
+                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <FolderCheck className="w-3.5 h-3.5 text-amber-500" />
+                  </button>
+                  <button
+                    onClick={async () => {
+                      await api.clearRoomTasks(r.id);
+                      onNotify(`Cleared pending tasks in ${r.name}`);
+                      onRefresh();
+                    }}
+                    title="Cancel all pending tasks in room"
+                    className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <Ban className="w-3.5 h-3.5 text-slate-500" />
+                  </button>
                   <button
                     onClick={() => openEdit(r)}
-                    className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 cursor-pointer"
                   >
                     <Pencil className="w-3.5 h-3.5" />
                   </button>
                   <button
-                    onClick={() => handleDelete(r)}
-                    className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                    onClick={async () => {
+                      if (!confirm(`Delete room "${r.name}"?`)) return;
+                      await api.deleteRoom(r.id);
+                      onNotify(`Room "${r.name}" deleted`);
+                      onRefresh();
+                    }}
+                    className="p-1.5 rounded-lg hover:bg-rose-500/10 text-rose-500 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -188,54 +248,29 @@ export function Rooms({ rooms, images, interfaces, mcastDefaults, onRefresh, onN
         })}
       </div>
 
-      <Modal title={editing ? "Edit Room" : "Create Room"} open={editModal} onClose={() => setEditModal(false)}>
+      <Modal title={editing ? "Edit Room / Group" : "Create Room / Group"} open={editModal} onClose={() => setEditModal(false)}>
         <form onSubmit={saveRoom} className="space-y-3">
           <div>
             <label className="block text-xs font-medium mb-1">Room Name</label>
-            <input
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Lab 101"
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            />
+            <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Lab 101" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
           </div>
           <div>
             <label className="block text-xs font-medium mb-1">Description</label>
-            <input
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="24x MSI Z890 Workstations"
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            />
+            <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="24x MSI PRO Z890-P WIFI" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium mb-1">Subnet CIDR</label>
-              <input
-                value={subnetCIDR}
-                onChange={(e) => setSubnetCIDR(e.target.value)}
-                placeholder="10.10.101.0/24"
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
-              />
+              <input value={subnetCIDR} onChange={(e) => setSubnetCIDR(e.target.value)} placeholder="10.10.101.0/24" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono" />
             </div>
             <div>
               <label className="block text-xs font-medium mb-1">WoL Broadcast IP</label>
-              <input
-                value={broadcastIP}
-                onChange={(e) => setBroadcastIP(e.target.value)}
-                placeholder="10.10.101.255"
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
-              />
+              <input value={broadcastIP} onChange={(e) => setBroadcastIP(e.target.value)} placeholder="10.10.101.255" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono" />
             </div>
           </div>
           <div>
             <label className="block text-xs font-medium mb-1">Default Image</label>
-            <select
-              value={defaultImageID}
-              onChange={(e) => setDefaultImageID(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            >
+            <select value={defaultImageID} onChange={(e) => setDefaultImageID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
               <option value="">— None —</option>
               {images.map((img) => (
                 <option key={img.id} value={img.id}>{img.name}</option>
@@ -243,12 +278,8 @@ export function Rooms({ rooms, images, interfaces, mcastDefaults, onRefresh, onN
             </select>
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setEditModal(false)} className="px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer">
-              Cancel
-            </button>
-            <button type="submit" className="px-4 py-1.5 text-sm rounded-lg bg-indigo-600 text-white font-medium cursor-pointer">
-              Save
-            </button>
+            <button type="button" onClick={() => setEditModal(false)} className="px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer">Cancel</button>
+            <button type="submit" className="px-4 py-1.5 text-sm rounded-lg bg-indigo-600 text-white font-medium cursor-pointer">Save</button>
           </div>
         </form>
       </Modal>
@@ -257,12 +288,7 @@ export function Rooms({ rooms, images, interfaces, mcastDefaults, onRefresh, onN
         <form onSubmit={launchMulticast} className="space-y-3">
           <div>
             <label className="block text-xs font-medium mb-1">Image</label>
-            <select
-              required
-              value={mcastImageID}
-              onChange={(e) => setMcastImageID(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            >
+            <select required value={mcastImageID} onChange={(e) => setMcastImageID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
               {images.map((img) => (
                 <option key={img.id} value={img.id}>{img.name}</option>
               ))}
@@ -271,11 +297,7 @@ export function Rooms({ rooms, images, interfaces, mcastDefaults, onRefresh, onN
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium mb-1">Server Interface</label>
-              <select
-                value={mcastIface}
-                onChange={(e) => setMcastIface(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
-              >
+              <select value={mcastIface} onChange={(e) => setMcastIface(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono">
                 <option value="">Auto</option>
                 {interfaces.map((i) => (
                   <option key={i.name} value={i.name}>{i.name}</option>
@@ -284,66 +306,61 @@ export function Rooms({ rooms, images, interfaces, mcastDefaults, onRefresh, onN
             </div>
             <div>
               <label className="block text-xs font-medium mb-1">Multicast Address</label>
-              <input
-                value={mcastAddr}
-                onChange={(e) => setMcastAddr(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
-              />
+              <input value={mcastAddr} onChange={(e) => setMcastAddr(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono" />
             </div>
           </div>
           <div className="grid grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-medium mb-1">Min Receivers</label>
-              <input
-                type="number"
-                min={1}
-                value={minReceivers}
-                onChange={(e) => setMinReceivers(Number(e.target.value))}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              />
+              <input type="number" min={1} value={minReceivers} onChange={(e) => setMinReceivers(Number(e.target.value))} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
             </div>
             <div>
               <label className="block text-xs font-medium mb-1">Max Wait (s)</label>
-              <input
-                type="number"
-                min={10}
-                value={maxWaitSec}
-                onChange={(e) => setMaxWaitSec(Number(e.target.value))}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              />
+              <input type="number" min={10} value={maxWaitSec} onChange={(e) => setMaxWaitSec(Number(e.target.value))} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
             </div>
             <div>
               <label className="block text-xs font-medium mb-1">TTL</label>
-              <input
-                type="number"
-                min={1}
-                max={64}
-                value={ttl}
-                onChange={(e) => setTTL(Number(e.target.value))}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              />
+              <input type="number" min={1} max={64} value={ttl} onChange={(e) => setTTL(Number(e.target.value))} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
             </div>
           </div>
           <div>
             <label className="block text-xs font-medium mb-1">Bitrate Limit (optional, e.g. 900m or 2g)</label>
-            <input
-              value={maxBitrate}
-              onChange={(e) => setMaxBitrate(e.target.value)}
-              placeholder="Unlimited"
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
-            />
+            <input value={maxBitrate} onChange={(e) => setMaxBitrate(e.target.value)} placeholder="Unlimited" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono" />
           </div>
           <label className="flex items-center gap-2 text-sm pt-1">
             <input type="checkbox" checked={wakeHosts} onChange={(e) => setWakeHosts(e.target.checked)} />
             Automatically send Wake-on-LAN to all hosts in this room
           </label>
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setMcastRoom(null)} className="px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer">
-              Cancel
-            </button>
-            <button type="submit" className="px-4 py-1.5 text-sm rounded-lg bg-sky-600 text-white font-medium cursor-pointer">
-              Start Multicast Session
-            </button>
+            <button type="button" onClick={() => setMcastRoom(null)} className="px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer">Cancel</button>
+            <button type="submit" className="px-4 py-1.5 text-sm rounded-lg bg-sky-600 text-white font-medium cursor-pointer">Start Multicast</button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        title={batchRoom?.mode === "unicast" ? `Batch Unicast Deploy — ${batchRoom.room.name}` : `Assign Default Image — ${batchRoom?.room.name ?? ""}`}
+        open={!!batchRoom}
+        onClose={() => setBatchRoom(null)}
+      >
+        <form onSubmit={submitBatch} className="space-y-3">
+          <div>
+            <label className="block text-xs font-medium mb-1">Select Image</label>
+            <select required value={batchImageID} onChange={(e) => setBatchImageID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
+              {images.map((i) => (
+                <option key={i.id} value={i.id}>{i.name}</option>
+              ))}
+            </select>
+          </div>
+          {batchRoom?.mode === "unicast" && (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={batchWake} onChange={(e) => setBatchWake(e.target.checked)} />
+              Send Wake-on-LAN to all enabled hosts
+            </label>
+          )}
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setBatchRoom(null)} className="px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer">Cancel</button>
+            <button type="submit" className="px-4 py-1.5 text-sm rounded-lg bg-indigo-600 text-white font-medium cursor-pointer">Apply</button>
           </div>
         </form>
       </Modal>

@@ -1,14 +1,20 @@
 import type {
+  AuditLog,
   AuthState,
+  BandwidthPoint,
   DashboardData,
   DiskImage,
   Host,
   MulticastSession,
   NetInterfaceInfo,
+  PXESettings,
   ReleaseInfo,
   Room,
+  ScheduledTask,
   SettingsResponse,
+  Snapin,
   Task,
+  User,
 } from "../types";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
@@ -43,6 +49,7 @@ export const api = {
   authLogout: () => request<{ ok: boolean }>("/api/v1/auth/logout", { method: "POST" }),
 
   dashboard: () => request<DashboardData>("/api/v1/dashboard"),
+  bandwidth: () => request<BandwidthPoint[]>("/api/v1/bandwidth"),
   interfaces: () => request<NetInterfaceInfo[]>("/api/v1/network/interfaces"),
   settings: () => request<SettingsResponse>("/api/v1/settings"),
   updateSettings: (payload: Record<string, string>) =>
@@ -52,6 +59,25 @@ export const api = {
     }),
   checkUpdates: () => request<ReleaseInfo>("/api/v1/updates/check"),
   applyUpdate: () => request<ReleaseInfo>("/api/v1/updates/apply", { method: "POST" }),
+
+  pxeSettings: () => request<{ pxe: PXESettings; custom_background: boolean }>("/api/v1/pxe/settings"),
+  updatePXESettings: (pxe: PXESettings) =>
+    request<PXESettings>("/api/v1/pxe/settings", { method: "PUT", body: JSON.stringify(pxe) }),
+  pxePreview: () => request<{ script: string }>("/api/v1/pxe/preview"),
+  uploadPXEBG: async (file: File) => {
+    const res = await fetch("/api/v1/ipxe/bg.png", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "image/png" },
+      body: file,
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(body.error || "Upload failed");
+    }
+    return res.json() as Promise<{ ok: boolean }>;
+  },
+  deletePXEBG: () => request<{ ok: boolean }>("/api/v1/ipxe/bg.png", { method: "DELETE" }),
 
   listRooms: () => request<Room[]>("/api/v1/rooms"),
   createRoom: (data: Partial<Room>) =>
@@ -64,6 +90,18 @@ export const api = {
     request<{ woken_hosts: number; total_hosts: number }>(`/api/v1/rooms/${id}/wol`, {
       method: "POST",
     }),
+  deployRoomAll: (id: number, image_id: number, wake_hosts: boolean) =>
+    request<{ queued: number; total: number }>(`/api/v1/rooms/${id}/deploy-all`, {
+      method: "POST",
+      body: JSON.stringify({ image_id, wake_hosts }),
+    }),
+  assignRoomImage: (id: number, image_id: number) =>
+    request<{ ok: boolean }>(`/api/v1/rooms/${id}/assign-image`, {
+      method: "POST",
+      body: JSON.stringify({ image_id }),
+    }),
+  clearRoomTasks: (id: number) =>
+    request<{ ok: boolean }>(`/api/v1/rooms/${id}/clear-tasks`, { method: "POST" }),
   startRoomMulticast: (
     id: number,
     payload: {
@@ -90,6 +128,11 @@ export const api = {
     request<Host>(`/api/v1/hosts/${id}`, { method: "PUT", body: JSON.stringify(data) }),
   deleteHost: (id: number) =>
     request<{ ok: boolean }>(`/api/v1/hosts/${id}`, { method: "DELETE" }),
+  importHostsCSV: (csv: string, room_id: number | null) =>
+    request<{ imported: number }>("/api/v1/hosts/import", {
+      method: "POST",
+      body: JSON.stringify({ csv, room_id }),
+    }),
   wakeHost: (id: number) =>
     request<{ ok: boolean }>(`/api/v1/hosts/${id}/wol`, { method: "POST" }),
   deployHost: (id: number, image_id: number, wake: boolean) =>
@@ -118,4 +161,36 @@ export const api = {
   listMulticast: () => request<MulticastSession[]>("/api/v1/multicast"),
   cancelMulticast: (id: number) =>
     request<{ ok: boolean }>(`/api/v1/multicast/${id}/cancel`, { method: "POST" }),
+
+  listSnapins: () => request<Snapin[]>("/api/v1/snapins"),
+  createSnapin: (data: Partial<Snapin>) =>
+    request<Snapin>("/api/v1/snapins", { method: "POST", body: JSON.stringify(data) }),
+  updateSnapin: (id: number, data: Partial<Snapin>) =>
+    request<Snapin>(`/api/v1/snapins/${id}`, { method: "PUT", body: JSON.stringify(data) }),
+  deleteSnapin: (id: number) =>
+    request<{ ok: boolean }>(`/api/v1/snapins/${id}`, { method: "DELETE" }),
+
+  listSchedules: () => request<ScheduledTask[]>("/api/v1/schedules"),
+  createSchedule: (data: Partial<ScheduledTask>) =>
+    request<ScheduledTask>("/api/v1/schedules", { method: "POST", body: JSON.stringify(data) }),
+  toggleSchedule: (id: number, enabled: boolean) =>
+    request<{ ok: boolean }>(`/api/v1/schedules/${id}/toggle`, {
+      method: "POST",
+      body: JSON.stringify({ enabled }),
+    }),
+  deleteSchedule: (id: number) =>
+    request<{ ok: boolean }>(`/api/v1/schedules/${id}`, { method: "DELETE" }),
+
+  listAuditLogs: () => request<AuditLog[]>("/api/v1/audit-logs"),
+
+  listUsers: () => request<User[]>("/api/v1/users"),
+  createUser: (username: string, password: string, role = "admin") =>
+    request<User>("/api/v1/users", { method: "POST", body: JSON.stringify({ username, password, role }) }),
+  changeUserPassword: (id: number, password: string) =>
+    request<{ ok: boolean }>(`/api/v1/users/${id}/password`, {
+      method: "POST",
+      body: JSON.stringify({ password }),
+    }),
+  deleteUser: (id: number) =>
+    request<{ ok: boolean }>(`/api/v1/users/${id}`, { method: "DELETE" }),
 };

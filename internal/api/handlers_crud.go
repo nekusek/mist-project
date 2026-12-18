@@ -87,10 +87,12 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 
 	user, err := s.store.GetUserByUsername(strings.TrimSpace(req.Username))
 	if err != nil || !VerifyPassword(user.PasswordHash, req.Password) {
+		s.store.AddAuditLog(req.Username, "login_failed", "auth", "invalid credentials", r.RemoteAddr)
 		writeError(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
 	s.setSessionCookie(w, user)
+	s.store.AddAuditLog(user.Username, "login", "auth", "session started", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, map[string]any{"user": user})
 }
 
@@ -236,6 +238,7 @@ func (s *Server) handleCreateRoom(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.store.AddAuditLog(currentUsername(r), "room_create", created.Name, created.SubnetCIDR, r.RemoteAddr)
 	writeJSON(w, http.StatusCreated, created)
 }
 
@@ -383,6 +386,7 @@ func (s *Server) handleCreateHost(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.store.AddAuditLog(currentUsername(r), "host_create", created.Name, created.PrimaryMAC, r.RemoteAddr)
 	writeJSON(w, http.StatusCreated, created)
 }
 
@@ -473,8 +477,13 @@ func (s *Server) handleHostTask(taskType string) http.HandlerFunc {
 			writeError(w, http.StatusBadRequest, "image_id is required")
 			return
 		}
-		if _, err := s.store.GetImage(imageID); err != nil {
+		img, err := s.store.GetImage(imageID)
+		if err != nil {
 			writeError(w, http.StatusNotFound, "image not found")
+			return
+		}
+		if taskType == "capture" && img.IsProtected {
+			writeError(w, http.StatusForbidden, "image is protected and cannot be overwritten")
 			return
 		}
 
@@ -522,6 +531,7 @@ func (s *Server) handleCreateImage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.store.AddAuditLog(currentUsername(r), "image_create", created.Name, created.Slug, r.RemoteAddr)
 	writeJSON(w, http.StatusCreated, created)
 }
 
@@ -559,11 +569,16 @@ func (s *Server) handleDeleteImage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if img.IsProtected {
+		writeError(w, http.StatusForbidden, "image is protected; disable protection before deleting")
+		return
+	}
 	_ = s.storage.DeleteImageDir(img.Slug)
 	if err := s.store.DeleteImage(id); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.store.AddAuditLog(currentUsername(r), "image_delete", img.Name, img.Slug, r.RemoteAddr)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

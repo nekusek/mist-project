@@ -7,15 +7,16 @@ import (
 	"github.com/mist-project/mist/internal/models"
 )
 
+const hostSelectCols = `
+	h.id, h.name, h.room_id, COALESCE(r.name, ''), h.primary_mac, h.ip_address,
+	h.image_id, h.arch, h.boot_mode, h.manufacturer, h.product_name, h.serial_number,
+	h.cpu_model, h.ram_bytes, h.disk_model, h.disk_size_bytes,
+	h.notes, h.asset_tag, h.enabled, h.ad_join, h.ad_domain, h.ad_ou, h.hostname_changer,
+	h.last_seen_at, h.created_at, h.updated_at
+`
+
 func (s *Store) ListHosts(roomID *int64) ([]models.Host, error) {
-	query := `
-		SELECT h.id, h.name, h.room_id, COALESCE(r.name, ''), h.primary_mac, h.ip_address,
-		       h.image_id, h.arch, h.boot_mode, h.manufacturer, h.product_name, h.serial_number,
-		       h.cpu_model, h.ram_bytes, h.disk_model, h.disk_size_bytes, h.last_seen_at,
-		       h.created_at, h.updated_at
-		FROM hosts h
-		LEFT JOIN rooms r ON r.id = h.room_id
-	`
+	query := `SELECT ` + hostSelectCols + ` FROM hosts h LEFT JOIN rooms r ON r.id = h.room_id`
 	var args []any
 	if roomID != nil {
 		query += ` WHERE h.room_id = ?`
@@ -51,15 +52,7 @@ func (s *Store) ListHosts(roomID *int64) ([]models.Host, error) {
 }
 
 func (s *Store) GetHost(id int64) (*models.Host, error) {
-	row := s.db.QueryRow(`
-		SELECT h.id, h.name, h.room_id, COALESCE(r.name, ''), h.primary_mac, h.ip_address,
-		       h.image_id, h.arch, h.boot_mode, h.manufacturer, h.product_name, h.serial_number,
-		       h.cpu_model, h.ram_bytes, h.disk_model, h.disk_size_bytes, h.last_seen_at,
-		       h.created_at, h.updated_at
-		FROM hosts h
-		LEFT JOIN rooms r ON r.id = h.room_id
-		WHERE h.id = ?
-	`, id)
+	row := s.db.QueryRow(`SELECT `+hostSelectCols+` FROM hosts h LEFT JOIN rooms r ON r.id = h.room_id WHERE h.id = ?`, id)
 	h, err := scanHost(row)
 	if err != nil {
 		return nil, err
@@ -92,12 +85,24 @@ func (s *Store) CreateHost(h *models.Host) (*models.Host, error) {
 	if bootMode == "" {
 		bootMode = "uefi"
 	}
+	enabled := 1
+	if !h.Enabled && h.ID != 0 {
+		enabled = 0
+	}
+	adJoin := boolToInt(h.ADJoin)
+	hostChanger := 1
+	if h.ID != 0 && !h.HostnameChanger {
+		hostChanger = 0
+	}
+
 	res, err := s.db.Exec(`
 		INSERT INTO hosts (name, room_id, primary_mac, ip_address, image_id, arch, boot_mode,
-		                   manufacturer, product_name, serial_number, cpu_model, ram_bytes, disk_model, disk_size_bytes)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		                   manufacturer, product_name, serial_number, cpu_model, ram_bytes, disk_model, disk_size_bytes,
+		                   notes, asset_tag, enabled, ad_join, ad_domain, ad_ou, hostname_changer)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, h.Name, h.RoomID, mac, h.IPAddress, h.ImageID, arch, bootMode,
-		h.Manufacturer, h.ProductName, h.SerialNumber, h.CPUModel, h.RAMBytes, h.DiskModel, h.DiskSizeBytes)
+		h.Manufacturer, h.ProductName, h.SerialNumber, h.CPUModel, h.RAMBytes, h.DiskModel, h.DiskSizeBytes,
+		h.Notes, h.AssetTag, enabled, adJoin, h.ADDomain, h.ADOU, hostChanger)
 	if err != nil {
 		return nil, err
 	}
@@ -119,11 +124,14 @@ func (s *Store) UpdateHost(id int64, h *models.Host) (*models.Host, error) {
 		UPDATE hosts
 		SET name = ?, room_id = ?, primary_mac = ?, ip_address = ?, image_id = ?, arch = ?, boot_mode = ?,
 		    manufacturer = ?, product_name = ?, serial_number = ?, cpu_model = ?, ram_bytes = ?,
-		    disk_model = ?, disk_size_bytes = ?, updated_at = CURRENT_TIMESTAMP
+		    disk_model = ?, disk_size_bytes = ?,
+		    notes = ?, asset_tag = ?, enabled = ?, ad_join = ?, ad_domain = ?, ad_ou = ?, hostname_changer = ?,
+		    updated_at = CURRENT_TIMESTAMP
 		WHERE id = ?
 	`, h.Name, h.RoomID, mac, h.IPAddress, h.ImageID, h.Arch, h.BootMode,
 		h.Manufacturer, h.ProductName, h.SerialNumber, h.CPUModel, h.RAMBytes,
-		h.DiskModel, h.DiskSizeBytes, id)
+		h.DiskModel, h.DiskSizeBytes,
+		h.Notes, h.AssetTag, boolToInt(h.Enabled), boolToInt(h.ADJoin), h.ADDomain, h.ADOU, boolToInt(h.HostnameChanger), id)
 	if err != nil {
 		return nil, err
 	}
@@ -171,6 +179,15 @@ func (s *Store) DeleteHost(id int64) error {
 	return err
 }
 
+func (s *Store) BatchAssignRoomImage(roomID, imageID int64) error {
+	_, err := s.db.Exec(`UPDATE hosts SET image_id = ?, updated_at = CURRENT_TIMESTAMP WHERE room_id = ?`, imageID, roomID)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`UPDATE rooms SET default_image_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, imageID, roomID)
+	return err
+}
+
 func (s *Store) ListHostNICs(hostID int64) ([]models.HostNIC, error) {
 	rows, err := s.db.Query(`
 		SELECT id, host_id, mac_address, interface_name, link_speed_mbps, driver, is_primary, last_carrier
@@ -201,14 +218,6 @@ func (s *Store) UpsertHostNICs(hostID int64, nics []models.HostNIC) error {
 		if mac == "" {
 			continue
 		}
-		isPrim := 0
-		if n.IsPrimary {
-			isPrim = 1
-		}
-		carrier := 0
-		if n.LastCarrier {
-			carrier = 1
-		}
 		_, err := s.db.Exec(`
 			INSERT INTO host_nics (host_id, mac_address, interface_name, link_speed_mbps, driver, is_primary, last_carrier)
 			VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -218,7 +227,7 @@ func (s *Store) UpsertHostNICs(hostID int64, nics []models.HostNIC) error {
 				driver = COALESCE(NULLIF(excluded.driver, ''), host_nics.driver),
 				is_primary = excluded.is_primary,
 				last_carrier = excluded.last_carrier
-		`, hostID, mac, n.InterfaceName, n.LinkSpeedMbps, n.Driver, isPrim, carrier)
+		`, hostID, mac, n.InterfaceName, n.LinkSpeedMbps, n.Driver, boolToInt(n.IsPrimary), boolToInt(n.LastCarrier))
 		if err != nil {
 			return err
 		}
@@ -234,15 +243,20 @@ func scanHost(rs rowScanner) (*models.Host, error) {
 	var h models.Host
 	var roomID, imageID sql.NullInt64
 	var lastSeen sql.NullTime
+	var enabled, adJoin, hostChanger int
 	err := rs.Scan(
 		&h.ID, &h.Name, &roomID, &h.RoomName, &h.PrimaryMAC, &h.IPAddress,
 		&imageID, &h.Arch, &h.BootMode, &h.Manufacturer, &h.ProductName, &h.SerialNumber,
-		&h.CPUModel, &h.RAMBytes, &h.DiskModel, &h.DiskSizeBytes, &lastSeen,
-		&h.CreatedAt, &h.UpdatedAt,
+		&h.CPUModel, &h.RAMBytes, &h.DiskModel, &h.DiskSizeBytes,
+		&h.Notes, &h.AssetTag, &enabled, &adJoin, &h.ADDomain, &h.ADOU, &hostChanger,
+		&lastSeen, &h.CreatedAt, &h.UpdatedAt,
 	)
 	if err != nil {
 		return nil, err
 	}
+	h.Enabled = enabled == 1
+	h.ADJoin = adJoin == 1
+	h.HostnameChanger = hostChanger == 1
 	if roomID.Valid {
 		v := roomID.Int64
 		h.RoomID = &v
@@ -256,4 +270,11 @@ func scanHost(rs rowScanner) (*models.Host, error) {
 		h.LastSeenAt = &t
 	}
 	return &h, nil
+}
+
+func boolToInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }

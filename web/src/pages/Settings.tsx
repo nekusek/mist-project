@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { RefreshCw, Save, Sparkles } from "lucide-react";
+import { Copy, KeyRound, Plus, RefreshCw, Save, Sparkles, Trash2, Users } from "lucide-react";
 import { api } from "../api/client";
-import type { NetInterfaceInfo, ReleaseInfo, SettingsResponse } from "../types";
+import { Modal } from "../components/Modal";
+import type { NetInterfaceInfo, ReleaseInfo, SettingsResponse, User } from "../types";
 
 interface Props {
   interfaces: NetInterfaceInfo[];
@@ -21,16 +22,28 @@ export function Settings({ interfaces, onNotify }: Props) {
   const [checking, setChecking] = useState(false);
   const [applying, setApplying] = useState(false);
 
+  const [users, setUsers] = useState<User[]>([]);
+  const [userModal, setUserModal] = useState(false);
+  const [newUsername, setNewUsername] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+
+  const [pwUser, setPwUser] = useState<User | null>(null);
+  const [pwVal, setPwVal] = useState("");
+
+  const loadAll = async () => {
+    const [res, us] = await Promise.all([api.settings(), api.listUsers()]);
+    setData(res);
+    setPublicURL(res.public_url);
+    setMcastIface(res.multicast_defaults.interface);
+    setMinReceivers(String(res.multicast_defaults.min_receivers));
+    setMaxWaitSec(String(res.multicast_defaults.max_wait_sec));
+    setMaxBitrate(res.multicast_defaults.max_bitrate);
+    setTTL(String(res.multicast_defaults.ttl));
+    setUsers(us ?? []);
+  };
+
   useEffect(() => {
-    api.settings().then((res) => {
-      setData(res);
-      setPublicURL(res.public_url);
-      setMcastIface(res.multicast_defaults.interface);
-      setMinReceivers(String(res.multicast_defaults.min_receivers));
-      setMaxWaitSec(String(res.multicast_defaults.max_wait_sec));
-      setMaxBitrate(res.multicast_defaults.max_bitrate);
-      setTTL(String(res.multicast_defaults.ttl));
-    });
+    void loadAll();
   }, []);
 
   const save = async (e: React.FormEvent) => {
@@ -49,8 +62,7 @@ export function Settings({ interfaces, onNotify }: Props) {
   const checkUpdates = async () => {
     setChecking(true);
     try {
-      const info = await api.checkUpdates();
-      setRelease(info);
+      setRelease(await api.checkUpdates());
     } catch (err) {
       onNotify(err instanceof Error ? err.message : "Update check failed");
     } finally {
@@ -73,143 +85,218 @@ export function Settings({ interfaces, onNotify }: Props) {
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      <form
-        onSubmit={save}
-        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4"
-      >
-        <h2 className="font-semibold text-base">Server & Multicast Defaults</h2>
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-xl font-bold tracking-tight">Settings, Users & Updates</h2>
+        <p className="text-xs text-slate-500">Configure network defaults, administrator accounts, and GitHub Releases auto-update.</p>
+      </div>
 
-        <div>
-          <label className="block text-xs font-medium mb-1">Server Public URL</label>
-          <input
-            value={publicURL}
-            onChange={(e) => setPublicURL(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
-          />
-        </div>
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+        <form onSubmit={save} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-xs">
+          <h3 className="font-semibold text-base">Server & Multicast Defaults</h3>
 
-        <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-medium mb-1">Default Multicast Interface</label>
-            <select
-              value={mcastIface}
-              onChange={(e) => setMcastIface(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
-            >
-              <option value="">Auto</option>
-              {interfaces.map((i) => (
-                <option key={i.name} value={i.name}>{i.name}</option>
-              ))}
-            </select>
+            <label className="block text-xs font-medium mb-1">Server Public URL</label>
+            <input value={publicURL} onChange={(e) => setPublicURL(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono" />
           </div>
-          <div>
-            <label className="block text-xs font-medium mb-1">Default Bitrate Limit</label>
-            <input
-              value={maxBitrate}
-              onChange={(e) => setMaxBitrate(e.target.value)}
-              placeholder="e.g. 900m or empty"
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
-            />
-          </div>
-        </div>
 
-        <div className="grid grid-cols-3 gap-3">
-          <div>
-            <label className="block text-xs font-medium mb-1">Min Receivers</label>
-            <input
-              type="number"
-              min={1}
-              value={minReceivers}
-              onChange={(e) => setMinReceivers(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium mb-1">Default Multicast Interface</label>
+              <select value={mcastIface} onChange={(e) => setMcastIface(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono">
+                <option value="">Auto</option>
+                {interfaces.map((i) => (
+                  <option key={i.name} value={i.name}>{i.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Default Bitrate Limit</label>
+              <input value={maxBitrate} onChange={(e) => setMaxBitrate(e.target.value)} placeholder="e.g. 900m or empty" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono" />
+            </div>
           </div>
-          <div>
-            <label className="block text-xs font-medium mb-1">Max Wait (s)</label>
-            <input
-              type="number"
-              min={10}
-              value={maxWaitSec}
-              onChange={(e) => setMaxWaitSec(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium mb-1">Default TTL</label>
-            <input
-              type="number"
-              min={1}
-              max={64}
-              value={ttl}
-              onChange={(e) => setTTL(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            />
-          </div>
-        </div>
 
-        {data && (
-          <div>
-            <label className="block text-xs font-medium mb-1">PXE Agent Token (read-only)</label>
-            <input
-              readOnly
-              value={data.agent_token}
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs font-mono text-slate-500"
-            />
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-medium mb-1">Min Receivers</label>
+              <input type="number" min={1} value={minReceivers} onChange={(e) => setMinReceivers(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Max Wait (s)</label>
+              <input type="number" min={10} value={maxWaitSec} onChange={(e) => setMaxWaitSec(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Default TTL</label>
+              <input type="number" min={1} max={64} value={ttl} onChange={(e) => setTTL(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+            </div>
           </div>
-        )}
 
-        <button
-          type="submit"
-          className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 text-sm font-medium cursor-pointer"
-        >
-          <Save className="w-4 h-4" /> Save Settings
-        </button>
-      </form>
+          {data && (
+            <div>
+              <label className="block text-xs font-medium mb-1">PXE Agent Token</label>
+              <div className="flex gap-2">
+                <input readOnly value={data.agent_token} className="flex-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs font-mono text-slate-500" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(data.agent_token);
+                    onNotify("Agent token copied");
+                  }}
+                  className="px-3 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <Copy className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
 
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="font-semibold text-base">Software Updates</h2>
-            <p className="text-xs text-slate-500">GitHub Releases ({data?.github_repo ?? "nekusek/mist-project"}) with SHA256 verification</p>
-          </div>
-          <button
-            onClick={checkUpdates}
-            disabled={checking}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 px-3 py-1.5 text-sm cursor-pointer"
-          >
-            <RefreshCw className={`w-4 h-4 ${checking ? "animate-spin" : ""}`} />
-            Check Updates
+          <button type="submit" className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 text-sm font-medium cursor-pointer">
+            <Save className="w-4 h-4" /> Save Settings
           </button>
-        </div>
+        </form>
 
-        {release ? (
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-4 space-y-3 text-sm">
-            <div className="flex justify-between">
-              <span className="text-slate-500">Current Version</span>
-              <span className="font-mono font-medium">{release.current_version}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-slate-500">Latest Release</span>
-              <span className="font-mono font-medium">{release.latest_version}</span>
-            </div>
-            {release.update_available ? (
+        <div className="space-y-6">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-xs">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Users className="w-4 h-4 text-indigo-500" />
+                <h3 className="font-semibold text-base">Administrator Accounts</h3>
+              </div>
               <button
-                onClick={applyUpdate}
-                disabled={applying}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white py-2 text-sm font-medium cursor-pointer"
+                onClick={() => { setNewUsername(""); setNewPassword(""); setUserModal(true); }}
+                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 text-white px-3 py-1.5 text-xs font-medium cursor-pointer"
               >
-                <Sparkles className="w-4 h-4" />
-                {applying ? "Installing & Restarting..." : `Update to ${release.latest_version}`}
+                <Plus className="w-3.5 h-3.5" /> Add User
               </button>
+            </div>
+
+            <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
+              {users.map((u) => (
+                <div key={u.id} className="py-2.5 flex items-center justify-between">
+                  <div>
+                    <span className="font-semibold text-sm">{u.username}</span>
+                    <span className="ml-2 px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-500 font-mono text-[10px] uppercase">{u.role}</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={() => { setPwUser(u); setPwVal(""); }}
+                      className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 cursor-pointer"
+                      title="Change password"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                    </button>
+                    {users.length > 1 && (
+                      <button
+                        onClick={async () => {
+                          if (!confirm(`Delete user "${u.username}"?`)) return;
+                          await api.deleteUser(u.id);
+                          onNotify(`Deleted user "${u.username}"`);
+                          void loadAll();
+                        }}
+                        className="p-1.5 rounded-lg hover:bg-rose-500/10 text-rose-500 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-xs">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="font-semibold text-base">Software Updates</h3>
+                <p className="text-xs text-slate-500">GitHub Releases ({data?.github_repo ?? "nekusek/mist-project"}) with SHA256 verification</p>
+              </div>
+              <button
+                onClick={checkUpdates}
+                disabled={checking}
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 px-3 py-1.5 text-xs font-medium cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${checking ? "animate-spin" : ""}`} />
+                Check Updates
+              </button>
+            </div>
+
+            {release ? (
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Current Version</span>
+                  <span className="font-mono font-semibold">{release.current_version}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Latest Release</span>
+                  <span className="font-mono font-semibold">{release.latest_version}</span>
+                </div>
+                {release.update_available ? (
+                  <button
+                    onClick={applyUpdate}
+                    disabled={applying}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white py-2 text-sm font-medium cursor-pointer"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    {applying ? "Installing & Restarting..." : `Update to ${release.latest_version}`}
+                  </button>
+                ) : (
+                  <p className="text-emerald-600 dark:text-emerald-400">You are running the latest version.</p>
+                )}
+              </div>
             ) : (
-              <p className="text-xs text-emerald-600 dark:text-emerald-400">You are running the latest version.</p>
+              <p className="text-xs text-slate-500">Click "Check Updates" to query GitHub Releases for a newer version.</p>
             )}
           </div>
-        ) : (
-          <p className="text-sm text-slate-500">Click "Check Updates" to query GitHub Releases for a newer version.</p>
-        )}
+        </div>
       </div>
+
+      <Modal title="Create Admin Account" open={userModal} onClose={() => setUserModal(false)}>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            await api.createUser(newUsername, newPassword, "admin");
+            onNotify(`User "${newUsername}" created`);
+            setUserModal(false);
+            void loadAll();
+          }}
+          className="space-y-3"
+        >
+          <div>
+            <label className="block text-xs font-medium mb-1">Username</label>
+            <input required value={newUsername} onChange={(e) => setNewUsername(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label className="block text-xs font-medium mb-1">Password (min 6 chars)</label>
+            <input required minLength={6} type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setUserModal(false)} className="px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer">Cancel</button>
+            <button type="submit" className="px-4 py-1.5 text-sm rounded-lg bg-indigo-600 text-white font-medium cursor-pointer">Create</button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal title={`Reset Password — ${pwUser?.username ?? ""}`} open={!!pwUser} onClose={() => setPwUser(null)}>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!pwUser) return;
+            await api.changeUserPassword(pwUser.id, pwVal);
+            onNotify(`Password updated for ${pwUser.username}`);
+            setPwUser(null);
+          }}
+          className="space-y-3"
+        >
+          <div>
+            <label className="block text-xs font-medium mb-1">New Password (min 6 chars)</label>
+            <input required minLength={6} type="password" value={pwVal} onChange={(e) => setPwVal(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setPwUser(null)} className="px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer">Cancel</button>
+            <button type="submit" className="px-4 py-1.5 text-sm rounded-lg bg-indigo-600 text-white font-medium cursor-pointer">Update</button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

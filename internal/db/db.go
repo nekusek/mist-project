@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	_ "modernc.org/sqlite"
@@ -50,6 +51,10 @@ func (s *Store) Close() error {
 }
 
 func (s *Store) migrate() error {
+	if _, err := s.db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`); err != nil {
+		return err
+	}
+
 	entries, err := fs.ReadDir(migrationsFS, "migrations")
 	if err != nil {
 		return err
@@ -64,12 +69,28 @@ func (s *Store) migrate() error {
 	sort.Strings(files)
 
 	for _, name := range files {
+		verStr := strings.SplitN(name, "_", 2)[0]
+		ver, err := strconv.Atoi(verStr)
+		if err != nil {
+			continue
+		}
+		var count int
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM schema_migrations WHERE version = ?`, ver).Scan(&count); err != nil {
+			return err
+		}
+		if count > 0 {
+			continue
+		}
+
 		raw, err := migrationsFS.ReadFile(filepath.ToSlash(filepath.Join("migrations", name)))
 		if err != nil {
 			return err
 		}
 		if _, err := s.db.Exec(string(raw)); err != nil {
 			return fmt.Errorf("migration %s failed: %w", name, err)
+		}
+		if _, err := s.db.Exec(`INSERT OR IGNORE INTO schema_migrations (version) VALUES (?)`, ver); err != nil {
+			return err
 		}
 	}
 	return nil

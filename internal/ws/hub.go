@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/mist-project/mist/internal/models"
 )
 
 type Event struct {
@@ -22,12 +23,40 @@ type client struct {
 type Hub struct {
 	mu      sync.RWMutex
 	clients map[*client]struct{}
+
+	bwMu      sync.Mutex
+	bwHistory []models.BandwidthPoint
 }
 
 func NewHub() *Hub {
 	return &Hub{
 		clients: make(map[*client]struct{}),
 	}
+}
+
+func (h *Hub) RecordBandwidth(bps int64) {
+	now := time.Now().Unix()
+	h.bwMu.Lock()
+	defer h.bwMu.Unlock()
+
+	if n := len(h.bwHistory); n > 0 && h.bwHistory[n-1].Timestamp == now {
+		if bps > h.bwHistory[n-1].BytesSec {
+			h.bwHistory[n-1].BytesSec = bps
+		}
+		return
+	}
+	h.bwHistory = append(h.bwHistory, models.BandwidthPoint{Timestamp: now, BytesSec: bps})
+	if len(h.bwHistory) > 60 {
+		h.bwHistory = h.bwHistory[len(h.bwHistory)-60:]
+	}
+}
+
+func (h *Hub) BandwidthHistory() []models.BandwidthPoint {
+	h.bwMu.Lock()
+	defer h.bwMu.Unlock()
+	out := make([]models.BandwidthPoint, len(h.bwHistory))
+	copy(out, h.bwHistory)
+	return out
 }
 
 func (h *Hub) Broadcast(eventType string, payload any) {

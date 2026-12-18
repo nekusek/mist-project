@@ -15,6 +15,7 @@ import (
 	"github.com/mist-project/mist/internal/config"
 	"github.com/mist-project/mist/internal/db"
 	"github.com/mist-project/mist/internal/multicast"
+	"github.com/mist-project/mist/internal/scheduler"
 	"github.com/mist-project/mist/internal/storage"
 	"github.com/mist-project/mist/internal/updater"
 	"github.com/mist-project/mist/internal/ws"
@@ -71,6 +72,10 @@ func runServer(configPath string) {
 	mcast := multicast.NewManager(store, st, hub, cfg.McastBasePort)
 	upd := updater.New(cfg.GitHubRepo, Version)
 	srv := api.NewServer(cfg, store, st, mcast, hub, upd, Version)
+
+	schedCtx, schedCancel := context.WithCancel(context.Background())
+	defer schedCancel()
+	go scheduler.New(store, mcast, hub).Start(schedCtx)
 
 	httpServer := &http.Server{
 		Addr:              cfg.ListenAddr,

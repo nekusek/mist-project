@@ -35,26 +35,33 @@ type HostNIC struct {
 }
 
 type Host struct {
-	ID            int64      `json:"id"`
-	Name          string     `json:"name"`
-	RoomID        *int64     `json:"room_id"`
-	RoomName      string     `json:"room_name,omitempty"`
-	PrimaryMAC    string     `json:"primary_mac"`
-	IPAddress     string     `json:"ip_address"`
-	ImageID       *int64     `json:"image_id"`
-	Arch          string     `json:"arch"`
-	BootMode      string     `json:"boot_mode"`
-	Manufacturer  string     `json:"manufacturer"`
-	ProductName   string     `json:"product_name"`
-	SerialNumber  string     `json:"serial_number"`
-	CPUModel      string     `json:"cpu_model"`
-	RAMBytes      int64      `json:"ram_bytes"`
-	DiskModel     string     `json:"disk_model"`
-	DiskSizeBytes int64      `json:"disk_size_bytes"`
-	NICs          []HostNIC  `json:"nics,omitempty"`
-	LastSeenAt    *time.Time `json:"last_seen_at"`
-	CreatedAt     time.Time  `json:"created_at"`
-	UpdatedAt     time.Time  `json:"updated_at"`
+	ID              int64      `json:"id"`
+	Name            string     `json:"name"`
+	RoomID          *int64     `json:"room_id"`
+	RoomName        string     `json:"room_name,omitempty"`
+	PrimaryMAC      string     `json:"primary_mac"`
+	IPAddress       string     `json:"ip_address"`
+	ImageID         *int64     `json:"image_id"`
+	Arch            string     `json:"arch"`
+	BootMode        string     `json:"boot_mode"`
+	Manufacturer    string     `json:"manufacturer"`
+	ProductName     string     `json:"product_name"`
+	SerialNumber    string     `json:"serial_number"`
+	CPUModel        string     `json:"cpu_model"`
+	RAMBytes        int64      `json:"ram_bytes"`
+	DiskModel       string     `json:"disk_model"`
+	DiskSizeBytes   int64      `json:"disk_size_bytes"`
+	Notes           string     `json:"notes"`
+	AssetTag        string     `json:"asset_tag"`
+	Enabled         bool       `json:"enabled"`
+	ADJoin          bool       `json:"ad_join"`
+	ADDomain        string     `json:"ad_domain"`
+	ADOU            string     `json:"ad_ou"`
+	HostnameChanger bool       `json:"hostname_changer"`
+	NICs            []HostNIC  `json:"nics,omitempty"`
+	LastSeenAt      *time.Time `json:"last_seen_at"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
 }
 
 type ImagePartition struct {
@@ -84,7 +91,11 @@ type Image struct {
 	Slug            string         `json:"slug"`
 	OSType          string         `json:"os_type"`
 	DiskLayout      string         `json:"disk_layout"`
+	ImageType       string         `json:"image_type"`
 	Resizable       bool           `json:"resizable"`
+	IsProtected     bool           `json:"is_protected"`
+	IsEnabled       bool           `json:"is_enabled"`
+	ZstdLevel       int            `json:"zstd_level"`
 	SizeBytes       int64          `json:"size_bytes"`
 	CompressedBytes int64          `json:"compressed_bytes"`
 	Compression     string         `json:"compression"`
@@ -145,6 +156,65 @@ type Task struct {
 	FinishedAt         *time.Time `json:"finished_at"`
 	CreatedAt          time.Time  `json:"created_at"`
 	UpdatedAt          time.Time  `json:"updated_at"`
+}
+
+type Snapin struct {
+	ID          int64     `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	RunWith     string    `json:"run_with"`
+	RunWithArgs string    `json:"run_with_args"`
+	Command     string    `json:"command"`
+	TimeoutSec  int       `json:"timeout_sec"`
+	Enabled     bool      `json:"enabled"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type ScheduledTask struct {
+	ID           int64      `json:"id"`
+	Name         string     `json:"name"`
+	Action       string     `json:"action"`
+	TargetType   string     `json:"target_type"`
+	TargetID     int64      `json:"target_id"`
+	TargetName   string     `json:"target_name,omitempty"`
+	ImageID      *int64     `json:"image_id"`
+	ImageName    string     `json:"image_name,omitempty"`
+	ScheduleType string     `json:"schedule_type"`
+	RunAt        *time.Time `json:"run_at"`
+	CronExpr     string     `json:"cron_expr"`
+	WakeHosts    bool       `json:"wake_hosts"`
+	Enabled      bool       `json:"enabled"`
+	LastRunAt    *time.Time `json:"last_run_at"`
+	CreatedAt    time.Time  `json:"created_at"`
+}
+
+type AuditLog struct {
+	ID        int64     `json:"id"`
+	Username  string    `json:"username"`
+	Action    string    `json:"action"`
+	Target    string    `json:"target"`
+	Detail    string    `json:"detail"`
+	IPAddress string    `json:"ip_address"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type PXESettings struct {
+	MenuTitle      string `json:"menu_title"`
+	TimeoutSec     int    `json:"timeout_sec"`
+	DefaultItem    string `json:"default_item"`
+	Theme          string `json:"theme"`
+	DeployPIN      string `json:"deploy_pin"`
+	ShowQuickImage bool   `json:"show_quick_image"`
+	ShowCapture    bool   `json:"show_capture"`
+	ShowMulticast  bool   `json:"show_multicast"`
+	ShowDiag       bool   `json:"show_diag"`
+	UseBackground  bool   `json:"use_background"`
+}
+
+type BandwidthPoint struct {
+	Timestamp int64 `json:"ts"`
+	BytesSec  int64 `json:"bps"`
 }
 
 type ServiceStatus struct {

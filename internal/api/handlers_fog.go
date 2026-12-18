@@ -1,0 +1,474 @@
+package api
+
+import (
+	"bytes"
+	"encoding/csv"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/mist-project/mist/internal/db"
+	"github.com/mist-project/mist/internal/ipxe"
+	"github.com/mist-project/mist/internal/models"
+	"github.com/mist-project/mist/internal/wol"
+)
+
+func (s *Server) handleBandwidth(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.hub.BandwidthHistory())
+}
+
+func (s *Server) handleGetPXESettings(w http.ResponseWriter, r *http.Request) {
+	pxe := s.store.GetPXESettings()
+	_, customErr := os.Stat(filepath.Join(s.cfg.DataDir, "pxe-bg.png"))
+	writeJSON(w, http.StatusOK, map[string]any{
+		"pxe":               pxe,
+		"custom_background": customErr == nil,
+	})
+}
+
+func (s *Server) handleUpdatePXESettings(w http.ResponseWriter, r *http.Request) {
+	var pxe models.PXESettings
+	if err := decodeJSON(r, &pxe); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	if pxe.TimeoutSec <= 0 {
+		pxe.TimeoutSec = 8
+	}
+	pairs := map[string]string{
+		"pxe_menu_title":       pxe.MenuTitle,
+		"pxe_timeout_sec":      strconv.Itoa(pxe.TimeoutSec),
+		"pxe_default_item":     pxe.DefaultItem,
+		"pxe_theme":            pxe.Theme,
+		"pxe_deploy_pin":       pxe.DeployPIN,
+		"pxe_show_quick_image": strconv.FormatBool(pxe.ShowQuickImage),
+		"pxe_show_capture":     strconv.FormatBool(pxe.ShowCapture),
+		"pxe_show_multicast":   strconv.FormatBool(pxe.ShowMulticast),
+		"pxe_show_diag":        strconv.FormatBool(pxe.ShowDiag),
+		"pxe_use_background":   strconv.FormatBool(pxe.UseBackground),
+	}
+	for k, v := range pairs {
+		if err := s.store.SetSetting(k, v); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	s.store.AddAuditLog(currentUsername(r), "pxe_settings_update", "pxe_menu", pxe.MenuTitle, r.RemoteAddr)
+	writeJSON(w, http.StatusOK, pxe)
+}
+
+func (s *Server) handlePXEPreview(w http.ResponseWriter, r *http.Request) {
+	images, _ := s.store.ListImages()
+	mcasts, _ := s.store.ListActiveMulticastSessions()
+	script := ipxe.RenderScript(ipxe.BootContext{
+		ServerURL:    s.publicURLForRequest(r),
+		AgentToken:   s.cfg.AgentToken,
+		MAC:          "aa:bb:cc:dd:ee:ff",
+		Images:       images,
+		ActiveMcasts: mcasts,
+		PXE:          s.store.GetPXESettings(),
+	})
+	writeJSON(w, http.StatusOK, map[string]string{"script": script})
+}
+
+func (s *Server) handleIPXEBGUpload(w http.ResponseWriter, r *http.Request) {
+	defer r.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
+	if err != nil || len(data) < 8 || !bytes.HasPrefix(data, []byte{0x89, 'P', 'N', 'G'}) {
+		writeError(w, http.StatusBadRequest, "valid PNG image up to 4MB required")
+		return
+	}
+	if err := os.MkdirAll(s.cfg.DataDir, 0o750); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	dst := filepath.Join(s.cfg.DataDir, "pxe-bg.png")
+	if err := os.WriteFile(dst, data, 0o644); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.store.AddAuditLog(currentUsername(r), "pxe_bg_upload", "pxe-bg.png", fmt.Sprintf("%d bytes", len(data)), r.RemoteAddr)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleIPXEBGDelete(w http.ResponseWriter, r *http.Request) {
+	_ = os.Remove(filepath.Join(s.cfg.DataDir, "pxe-bg.png"))
+	s.store.AddAuditLog(currentUsername(r), "pxe_bg_delete", "pxe-bg.png", "reverted to generated theme", r.RemoteAddr)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleRoomDeployAll(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid room id")
+		return
+	}
+	room, err := s.store.GetRoom(id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "room not found")
+		return
+	}
+	var req struct {
+		ImageID   int64 `json:"image_id"`
+		WakeHosts bool  `json:"wake_hosts"`
+	}
+	_ = decodeJSON(r, &req)
+
+	imageID := req.ImageID
+	if imageID == 0 && room.DefaultImageID != nil {
+		imageID = *room.DefaultImageID
+	}
+	if imageID == 0 {
+		writeError(w, http.StatusBadRequest, "image_id required")
+		return
+	}
+	hosts, _ := s.store.ListHosts(&id)
+	queued := 0
+	for _, h := range hosts {
+		if !h.Enabled {
+			continue
+		}
+		if existing, err := s.store.GetPendingTaskForHost(h.ID); err == nil && existing != nil {
+			_ = s.store.CancelTask(existing.ID)
+		}
+		if t, err := s.store.CreateTask("deploy", h.ID, &id, imageID, nil); err == nil {
+			queued++
+			s.hub.Broadcast("task_update", t)
+			if req.WakeHosts {
+				_ = wol.Send(h.PrimaryMAC, room.BroadcastIP)
+			}
+		}
+	}
+	s.store.AddAuditLog(currentUsername(r), "room_deploy_unicast", room.Name, fmt.Sprintf("queued %d hosts", queued), r.RemoteAddr)
+	writeJSON(w, http.StatusOK, map[string]int{"queued": queued, "total": len(hosts)})
+}
+
+func (s *Server) handleRoomAssignImage(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid room id")
+		return
+	}
+	var req struct {
+		ImageID int64 `json:"image_id"`
+	}
+	if err := decodeJSON(r, &req); err != nil || req.ImageID == 0 {
+		writeError(w, http.StatusBadRequest, "image_id required")
+		return
+	}
+	if err := s.store.BatchAssignRoomImage(id, req.ImageID); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.store.AddAuditLog(currentUsername(r), "room_assign_image", fmt.Sprintf("room:%d", id), fmt.Sprintf("image:%d", req.ImageID), r.RemoteAddr)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleRoomClearTasks(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid room id")
+		return
+	}
+	if err := s.store.ClearPendingTasksForRoom(id); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.store.AddAuditLog(currentUsername(r), "room_clear_tasks", fmt.Sprintf("room:%d", id), "", r.RemoteAddr)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleExportHostsCSV(w http.ResponseWriter, r *http.Request) {
+	hosts, err := s.store.ListHosts(nil)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "text/csv")
+	w.Header().Set("Content-Disposition", `attachment; filename="mist-hosts.csv"`)
+	cw := csv.NewWriter(w)
+	_ = cw.Write([]string{"name", "mac", "room", "ip_address", "boot_mode", "asset_tag", "notes"})
+	for _, h := range hosts {
+		_ = cw.Write([]string{h.Name, h.PrimaryMAC, h.RoomName, h.IPAddress, h.BootMode, h.AssetTag, h.Notes})
+	}
+	cw.Flush()
+}
+
+func (s *Server) handleImportHostsCSV(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		CSV    string `json:"csv"`
+		RoomID *int64 `json:"room_id"`
+	}
+	if err := decodeJSON(r, &req); err != nil || strings.TrimSpace(req.CSV) == "" {
+		writeError(w, http.StatusBadRequest, "csv content is required")
+		return
+	}
+
+	rooms, _ := s.store.ListRooms()
+	roomByName := map[string]int64{}
+	for _, rm := range rooms {
+		roomByName[strings.ToLower(rm.Name)] = rm.ID
+	}
+
+	cr := csv.NewReader(strings.NewReader(req.CSV))
+	cr.FieldsPerRecord = -1
+	rows, err := cr.ReadAll()
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid csv: "+err.Error())
+		return
+	}
+
+	imported := 0
+	for idx, rec := range rows {
+		if len(rec) < 2 {
+			continue
+		}
+		name := strings.TrimSpace(rec[0])
+		mac := db.NormalizeMAC(rec[1])
+		if idx == 0 && (strings.EqualFold(name, "name") || strings.EqualFold(name, "hostname")) {
+			continue
+		}
+		if name == "" || mac == "" {
+			continue
+		}
+		rid := req.RoomID
+		if len(rec) >= 3 && strings.TrimSpace(rec[2]) != "" {
+			if found, ok := roomByName[strings.ToLower(strings.TrimSpace(rec[2]))]; ok {
+				rid = &found
+			}
+		}
+		var assetTag, notes string
+		if len(rec) >= 6 {
+			assetTag = strings.TrimSpace(rec[5])
+		}
+		if len(rec) >= 7 {
+			notes = strings.TrimSpace(rec[6])
+		}
+		if _, err := s.store.CreateHost(&models.Host{
+			Name:            name,
+			PrimaryMAC:      mac,
+			RoomID:          rid,
+			AssetTag:        assetTag,
+			Notes:           notes,
+			Enabled:         true,
+			HostnameChanger: true,
+		}); err == nil {
+			imported++
+		}
+	}
+	s.store.AddAuditLog(currentUsername(r), "hosts_csv_import", "hosts", fmt.Sprintf("imported %d hosts", imported), r.RemoteAddr)
+	writeJSON(w, http.StatusOK, map[string]int{"imported": imported})
+}
+
+func (s *Server) handleListSnapins(w http.ResponseWriter, r *http.Request) {
+	items, err := s.store.ListSnapins()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
+func (s *Server) handleCreateSnapin(w http.ResponseWriter, r *http.Request) {
+	var sn models.Snapin
+	if err := decodeJSON(r, &sn); err != nil || strings.TrimSpace(sn.Name) == "" {
+		writeError(w, http.StatusBadRequest, "snapin name is required")
+		return
+	}
+	sn.Enabled = true
+	created, err := s.store.CreateSnapin(&sn)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.store.AddAuditLog(currentUsername(r), "snapin_create", created.Name, "", r.RemoteAddr)
+	writeJSON(w, http.StatusCreated, created)
+}
+
+func (s *Server) handleUpdateSnapin(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid snapin id")
+		return
+	}
+	var sn models.Snapin
+	if err := decodeJSON(r, &sn); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	updated, err := s.store.UpdateSnapin(id, &sn)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+func (s *Server) handleDeleteSnapin(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid snapin id")
+		return
+	}
+	if err := s.store.DeleteSnapin(id); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleListSchedules(w http.ResponseWriter, r *http.Request) {
+	items, err := s.store.ListScheduledTasks()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
+func (s *Server) handleCreateSchedule(w http.ResponseWriter, r *http.Request) {
+	var st models.ScheduledTask
+	if err := decodeJSON(r, &st); err != nil || strings.TrimSpace(st.Name) == "" {
+		writeError(w, http.StatusBadRequest, "schedule name is required")
+		return
+	}
+	created, err := s.store.CreateScheduledTask(&st)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.store.AddAuditLog(currentUsername(r), "schedule_create", created.Name, created.Action, r.RemoteAddr)
+	writeJSON(w, http.StatusCreated, created)
+}
+
+func (s *Server) handleToggleSchedule(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid schedule id")
+		return
+	}
+	var req struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	if err := s.store.ToggleScheduledTask(id, req.Enabled); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleDeleteSchedule(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid schedule id")
+		return
+	}
+	if err := s.store.DeleteScheduledTask(id); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleListAuditLogs(w http.ResponseWriter, r *http.Request) {
+	logs, err := s.store.ListAuditLogs(200)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, logs)
+}
+
+func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
+	users, err := s.store.ListUsers()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, users)
+}
+
+func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+		Role     string `json:"role"`
+	}
+	if err := decodeJSON(r, &req); err != nil || strings.TrimSpace(req.Username) == "" || len(req.Password) < 6 {
+		writeError(w, http.StatusBadRequest, "username and password (min 6 chars) required")
+		return
+	}
+	if req.Role == "" {
+		req.Role = "admin"
+	}
+	hash, err := HashPassword(req.Password)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	created, err := s.store.CreateUser(strings.TrimSpace(req.Username), hash, req.Role)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.store.AddAuditLog(currentUsername(r), "user_create", created.Username, created.Role, r.RemoteAddr)
+	writeJSON(w, http.StatusCreated, created)
+}
+
+func (s *Server) handleChangeUserPassword(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid user id")
+		return
+	}
+	var req struct {
+		Password string `json:"password"`
+	}
+	if err := decodeJSON(r, &req); err != nil || len(req.Password) < 6 {
+		writeError(w, http.StatusBadRequest, "password must be at least 6 characters")
+		return
+	}
+	u, err := s.store.GetUserByID(id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "user not found")
+		return
+	}
+	hash, err := HashPassword(req.Password)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := s.store.UpdateUserPassword(u.Username, hash); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.store.AddAuditLog(currentUsername(r), "user_password_reset", u.Username, "", r.RemoteAddr)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid user id")
+		return
+	}
+	users, _ := s.store.ListUsers()
+	if len(users) <= 1 {
+		writeError(w, http.StatusBadRequest, "cannot delete the last admin account")
+		return
+	}
+	if err := s.store.DeleteUser(id); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.store.AddAuditLog(currentUsername(r), "user_delete", fmt.Sprintf("id:%d", id), "", r.RemoteAddr)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}

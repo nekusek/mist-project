@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -14,6 +15,10 @@ import (
 )
 
 const sessionCookieName = "mist_session"
+
+type ctxKey string
+
+const userCtxKey ctxKey = "mist_user"
 
 type sessionClaims struct {
 	UserID   int64  `json:"uid"`
@@ -88,6 +93,14 @@ func (s *Server) requireAdmin(next http.Handler) http.Handler {
 			writeError(w, http.StatusForbidden, "admin access required")
 			return
 		}
-		next.ServeHTTP(w, r)
+		ctx := context.WithValue(r.Context(), userCtxKey, claims.Username)
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+func currentUsername(r *http.Request) string {
+	if v, ok := r.Context().Value(userCtxKey).(string); ok && v != "" {
+		return v
+	}
+	return "admin"
 }

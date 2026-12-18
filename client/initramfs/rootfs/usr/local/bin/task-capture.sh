@@ -52,10 +52,11 @@ while IFS= read -r PDEV; do
     echo "Capturing ${PDEV} (${FSTYPE}) with ${PC_BIN} -> ${OUT_FILE}..."
     report_progress "active" "${PCT}" 0 0 "${DISK_SIZE}"
 
+    ZLVL="${MIST_ZSTD_LEVEL:-3}"
     if [ "${PC_BIN}" = "partclone.dd" ]; then
-        RESP="$(partclone.dd -s "${PDEV}" -o - -q 2>/dev/null | zstd -T0 -3 -q | curl -fsS -X PUT -H "X-Mist-Task-Token: ${MIST_TASK_TOKEN}" --data-binary @- "${MIST_SERVER}/api/v1/stream/capture/${MIST_IMAGE_SLUG}/${OUT_FILE}")"
+        RESP="$(partclone.dd -s "${PDEV}" -o - -q 2>/dev/null | zstd -T0 -"${ZLVL}" -q | curl -fsS -X PUT -H "X-Mist-Task-Token: ${MIST_TASK_TOKEN}" --data-binary @- "${MIST_SERVER}/api/v1/stream/capture/${MIST_IMAGE_SLUG}/${OUT_FILE}")"
     else
-        RESP="$(${PC_BIN} -c -s "${PDEV}" -q 2>/dev/null | zstd -T0 -3 -q | curl -fsS -X PUT -H "X-Mist-Task-Token: ${MIST_TASK_TOKEN}" --data-binary @- "${MIST_SERVER}/api/v1/stream/capture/${MIST_IMAGE_SLUG}/${OUT_FILE}")"
+        RESP="$(${PC_BIN} -c -s "${PDEV}" -q 2>/dev/null | zstd -T0 -"${ZLVL}" -q | curl -fsS -X PUT -H "X-Mist-Task-Token: ${MIST_TASK_TOKEN}" --data-binary @- "${MIST_SERVER}/api/v1/stream/capture/${MIST_IMAGE_SLUG}/${OUT_FILE}")"
     fi
     COMP_BYTES="$(echo "${RESP}" | jq -r '.bytes // 0')"
 

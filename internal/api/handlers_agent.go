@@ -30,6 +30,26 @@ func (s *Server) handleServeBootFile(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, fullPath)
 }
 
+func (s *Server) handleIPXEBGGet(w http.ResponseWriter, r *http.Request) {
+	customPath := filepath.Join(s.cfg.DataDir, "pxe-bg.png")
+	if data, err := os.ReadFile(customPath); err == nil {
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "no-cache")
+		_, _ = w.Write(data)
+		return
+	}
+
+	pxe := s.store.GetPXESettings()
+	pngData, err := ipxe.RenderBackgroundPNG(pxe.Theme)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(pngData)
+}
+
 func (s *Server) handleIPXEBoot(w http.ResponseWriter, r *http.Request) {
 	mac := db.NormalizeMAC(r.URL.Query().Get("mac"))
 	bootif := db.NormalizeMAC(r.URL.Query().Get("bootif"))
@@ -46,6 +66,7 @@ func (s *Server) handleIPXEBoot(w http.ResponseWriter, r *http.Request) {
 		BootIF:     bootif,
 		Arch:       arch,
 		BootMode:   mode,
+		PXE:        s.store.GetPXESettings(),
 	}
 
 	if mac != "" {
@@ -64,6 +85,7 @@ func (s *Server) handleIPXEBoot(w http.ResponseWriter, r *http.Request) {
 
 	if ctx.Task == nil {
 		ctx.Images, _ = s.store.ListImages()
+		ctx.ActiveMcasts, _ = s.store.ListActiveMulticastSessions()
 	}
 
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -71,6 +93,14 @@ func (s *Server) handleIPXEBoot(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleIPXEQuickDeploy(w http.ResponseWriter, r *http.Request) {
+	s.handleIPXEQuickTask(w, r, "deploy")
+}
+
+func (s *Server) handleIPXEQuickCapture(w http.ResponseWriter, r *http.Request) {
+	s.handleIPXEQuickTask(w, r, "capture")
+}
+
+func (s *Server) handleIPXEQuickTask(w http.ResponseWriter, r *http.Request, taskType string) {
 	if r.URL.Query().Get("token") != s.cfg.AgentToken {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -87,29 +117,28 @@ func (s *Server) handleIPXEQuickDeploy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "image not found", http.StatusNotFound)
 		return
 	}
+	if taskType == "capture" && img.IsProtected {
+		http.Error(w, "image is protected", http.StatusForbidden)
+		return
+	}
 
-	host, err := s.store.FindHostByMAC(mac)
+	host, err := s.ensureHostByMAC(mac)
 	if err != nil {
-		host, err = s.store.CreateHost(&models.Host{
-			Name:       "host-" + strings.ReplaceAll(mac, ":", ""),
-			PrimaryMAC: mac,
-		})
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
 	}
 
 	if existing, err := s.store.GetPendingTaskForHost(host.ID); err == nil && existing != nil {
 		_ = s.store.CancelTask(existing.ID)
 	}
 
-	task, err := s.store.CreateTask("deploy", host.ID, host.RoomID, img.ID, nil)
+	task, err := s.store.CreateTask(taskType, host.ID, host.RoomID, img.ID, nil)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	s.hub.Broadcast("task_update", task)
+	s.store.AddAuditLog("pxe-client", "pxe_"+taskType, host.Name, img.Name, r.RemoteAddr)
 
 	script := ipxe.RenderScript(ipxe.BootContext{
 		ServerURL:  s.publicURLForRequest(r),
@@ -123,6 +152,95 @@ func (s *Server) handleIPXEQuickDeploy(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, script)
 }
 
+func (s *Server) handleIPXEJoinMulticast(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("token") != s.cfg.AgentToken {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	mac := db.NormalizeMAC(r.URL.Query().Get("mac"))
+	sessionID, err := strconv.ParseInt(r.URL.Query().Get("session_id"), 10, 64)
+	if mac == "" || err != nil || sessionID <= 0 {
+		http.Error(w, "invalid mac or session_id", http.StatusBadRequest)
+		return
+	}
+	ms, err := s.store.GetMulticastSession(sessionID)
+	if err != nil {
+		http.Error(w, "multicast session not found", http.StatusNotFound)
+		return
+	}
+	img, err := s.store.GetImage(ms.ImageID)
+	if err != nil {
+		http.Error(w, "image not found", http.StatusNotFound)
+		return
+	}
+	host, err := s.ensureHostByMAC(mac)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	if existing, err := s.store.GetPendingTaskForHost(host.ID); err == nil && existing != nil {
+		_ = s.store.CancelTask(existing.ID)
+	}
+	task, err := s.store.CreateTask("multicast_deploy", host.ID, host.RoomID, img.ID, &ms.ID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	s.hub.Broadcast("task_update", task)
+
+	script := ipxe.RenderScript(ipxe.BootContext{
+		ServerURL:  s.publicURLForRequest(r),
+		AgentToken: s.cfg.AgentToken,
+		MAC:        mac,
+		Host:       host,
+		Task:       task,
+		Image:      img,
+		Mcast:      ms,
+	})
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	_, _ = io.WriteString(w, script)
+}
+
+func (s *Server) ensureHostByMAC(mac string) (*models.Host, error) {
+	host, err := s.store.FindHostByMAC(mac)
+	if err == nil {
+		return host, nil
+	}
+	return s.store.CreateHost(&models.Host{
+		Name:            "host-" + strings.ReplaceAll(mac, ":", ""),
+		PrimaryMAC:      mac,
+		Enabled:         true,
+		HostnameChanger: true,
+	})
+}
+
+func (s *Server) handleAgentRooms(w http.ResponseWriter, r *http.Request) {
+	if !s.validAgentToken(r) {
+		writeError(w, http.StatusUnauthorized, "invalid agent token")
+		return
+	}
+	rooms, err := s.store.ListRooms()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, rooms)
+}
+
+func (s *Server) handleAgentImages(w http.ResponseWriter, r *http.Request) {
+	if !s.validAgentToken(r) {
+		writeError(w, http.StatusUnauthorized, "invalid agent token")
+		return
+	}
+	images, err := s.store.ListImages()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, images)
+}
+
 func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 	if !s.validAgentToken(r) {
 		writeError(w, http.StatusUnauthorized, "invalid agent token")
@@ -132,6 +250,10 @@ func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		PrimaryMAC    string           `json:"primary_mac"`
 		Name          string           `json:"name"`
+		RoomID        *int64           `json:"room_id"`
+		ImageID       *int64           `json:"image_id"`
+		AssetTag      string           `json:"asset_tag"`
+		Notes         string           `json:"notes"`
 		IPAddress     string           `json:"ip_address"`
 		Arch          string           `json:"arch"`
 		BootMode      string           `json:"boot_mode"`
@@ -157,25 +279,46 @@ func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 			name = "pc-" + strings.ReplaceAll(mac[9:], ":", "")
 		}
 		host, err = s.store.CreateHost(&models.Host{
-			Name:          name,
-			PrimaryMAC:    mac,
-			IPAddress:     req.IPAddress,
-			Arch:          req.Arch,
-			BootMode:      req.BootMode,
-			Manufacturer:  req.Manufacturer,
-			ProductName:   req.ProductName,
-			SerialNumber:  req.SerialNumber,
-			CPUModel:      req.CPUModel,
-			RAMBytes:      req.RAMBytes,
-			DiskModel:     req.DiskModel,
-			DiskSizeBytes: req.DiskSizeBytes,
-			NICs:          req.NICs,
+			Name:            name,
+			RoomID:          req.RoomID,
+			ImageID:         req.ImageID,
+			AssetTag:        req.AssetTag,
+			Notes:           req.Notes,
+			PrimaryMAC:      mac,
+			IPAddress:       req.IPAddress,
+			Arch:            req.Arch,
+			BootMode:        req.BootMode,
+			Manufacturer:    req.Manufacturer,
+			ProductName:     req.ProductName,
+			SerialNumber:    req.SerialNumber,
+			CPUModel:        req.CPUModel,
+			RAMBytes:        req.RAMBytes,
+			DiskModel:       req.DiskModel,
+			DiskSizeBytes:   req.DiskSizeBytes,
+			NICs:            req.NICs,
+			Enabled:         true,
+			HostnameChanger: true,
 		})
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 	} else {
+		if req.Name != "" || req.RoomID != nil || req.ImageID != nil {
+			if req.Name != "" {
+				host.Name = strings.TrimSpace(req.Name)
+			}
+			if req.RoomID != nil {
+				host.RoomID = req.RoomID
+			}
+			if req.ImageID != nil {
+				host.ImageID = req.ImageID
+			}
+			if req.AssetTag != "" {
+				host.AssetTag = req.AssetTag
+			}
+			_, _ = s.store.UpdateHost(host.ID, host)
+		}
 		if err := s.store.UpdateHostInventory(
 			host.ID, req.IPAddress, req.Arch, req.BootMode,
 			req.Manufacturer, req.ProductName, req.SerialNumber, req.CPUModel,
@@ -188,6 +331,7 @@ func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.hub.Broadcast("host_seen", host)
+	s.store.AddAuditLog("pxe-client", "host_register", host.Name, mac, r.RemoteAddr)
 	writeJSON(w, http.StatusOK, host)
 }
 
@@ -224,6 +368,9 @@ func (s *Server) handleAgentTaskProgress(w http.ResponseWriter, r *http.Request)
 	}
 	if req.Status == "" {
 		req.Status = "active"
+	}
+	if req.SpeedBps > 0 {
+		s.hub.RecordBandwidth(req.SpeedBps)
 	}
 
 	if err := s.store.UpdateTaskProgress(
@@ -302,6 +449,7 @@ func (s *Server) handleStreamCaptureFile(w http.ResponseWriter, r *http.Request)
 			if elapsed > 0 {
 				speed = int64(float64(bytesSoFar) / elapsed)
 			}
+			s.hub.RecordBandwidth(speed)
 			_ = s.store.UpdateTaskProgress(task.ID, "active", task.ProgressPercent, speed, bytesSoFar, task.BytesTotal, 0, "", "", "")
 			if updated, err := s.store.GetTask(task.ID); err == nil {
 				s.hub.Broadcast("task_update", updated)
@@ -374,6 +522,7 @@ func (s *Server) handleStreamDeployFile(w http.ResponseWriter, r *http.Request) 
 						eta = (stat.Size() - sent) / speed
 					}
 				}
+				s.hub.RecordBandwidth(speed)
 				pct := float64(sent) / float64(stat.Size()) * 100
 				_ = s.store.UpdateTaskProgress(task.ID, "active", pct, speed, sent, stat.Size(), eta, "", "", "")
 				if updated, err := s.store.GetTask(task.ID); err == nil {

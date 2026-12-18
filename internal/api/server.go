@@ -60,8 +60,13 @@ func (s *Server) Router() http.Handler {
 		api.Post("/auth/logout", s.handleAuthLogout)
 
 		api.Get("/ipxe/boot", s.handleIPXEBoot)
+		api.Get("/ipxe/bg.png", s.handleIPXEBGGet)
 		api.Get("/ipxe/quick-deploy", s.handleIPXEQuickDeploy)
+		api.Get("/ipxe/quick-capture", s.handleIPXEQuickCapture)
+		api.Get("/ipxe/join-multicast", s.handleIPXEJoinMulticast)
 
+		api.Get("/agent/rooms", s.handleAgentRooms)
+		api.Get("/agent/images", s.handleAgentImages)
 		api.Post("/agent/register", s.handleAgentRegister)
 		api.Post("/agent/tasks/{id}/progress", s.handleAgentTaskProgress)
 
@@ -75,11 +80,18 @@ func (s *Server) Router() http.Handler {
 
 			priv.Get("/ws", s.hub.HandleWS)
 			priv.Get("/dashboard", s.handleDashboard)
+			priv.Get("/bandwidth", s.handleBandwidth)
 			priv.Get("/network/interfaces", s.handleListInterfaces)
 			priv.Get("/settings", s.handleGetSettings)
 			priv.Put("/settings", s.handleUpdateSettings)
 			priv.Get("/updates/check", s.handleCheckUpdates)
 			priv.Post("/updates/apply", s.handleApplyUpdate)
+
+			priv.Get("/pxe/settings", s.handleGetPXESettings)
+			priv.Put("/pxe/settings", s.handleUpdatePXESettings)
+			priv.Get("/pxe/preview", s.handlePXEPreview)
+			priv.Post("/ipxe/bg.png", s.handleIPXEBGUpload)
+			priv.Delete("/ipxe/bg.png", s.handleIPXEBGDelete)
 
 			priv.Get("/rooms", s.handleListRooms)
 			priv.Post("/rooms", s.handleCreateRoom)
@@ -87,9 +99,14 @@ func (s *Server) Router() http.Handler {
 			priv.Delete("/rooms/{id}", s.handleDeleteRoom)
 			priv.Post("/rooms/{id}/wol", s.handleRoomWOL)
 			priv.Post("/rooms/{id}/multicast", s.handleRoomMulticast)
+			priv.Post("/rooms/{id}/deploy-all", s.handleRoomDeployAll)
+			priv.Post("/rooms/{id}/assign-image", s.handleRoomAssignImage)
+			priv.Post("/rooms/{id}/clear-tasks", s.handleRoomClearTasks)
 
 			priv.Get("/hosts", s.handleListHosts)
 			priv.Post("/hosts", s.handleCreateHost)
+			priv.Get("/hosts/export", s.handleExportHostsCSV)
+			priv.Post("/hosts/import", s.handleImportHostsCSV)
 			priv.Put("/hosts/{id}", s.handleUpdateHost)
 			priv.Delete("/hosts/{id}", s.handleDeleteHost)
 			priv.Post("/hosts/{id}/wol", s.handleHostWOL)
@@ -107,6 +124,23 @@ func (s *Server) Router() http.Handler {
 			priv.Get("/multicast", s.handleListMulticast)
 			priv.Post("/multicast", s.handleStartMulticast)
 			priv.Post("/multicast/{id}/cancel", s.handleCancelMulticast)
+
+			priv.Get("/snapins", s.handleListSnapins)
+			priv.Post("/snapins", s.handleCreateSnapin)
+			priv.Put("/snapins/{id}", s.handleUpdateSnapin)
+			priv.Delete("/snapins/{id}", s.handleDeleteSnapin)
+
+			priv.Get("/schedules", s.handleListSchedules)
+			priv.Post("/schedules", s.handleCreateSchedule)
+			priv.Post("/schedules/{id}/toggle", s.handleToggleSchedule)
+			priv.Delete("/schedules/{id}", s.handleDeleteSchedule)
+
+			priv.Get("/audit-logs", s.handleListAuditLogs)
+
+			priv.Get("/users", s.handleListUsers)
+			priv.Post("/users", s.handleCreateUser)
+			priv.Post("/users/{id}/password", s.handleChangeUserPassword)
+			priv.Delete("/users/{id}", s.handleDeleteUser)
 		})
 	})
 

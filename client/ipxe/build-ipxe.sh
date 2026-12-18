@@ -18,11 +18,19 @@ cat > config/local/general.h <<'EOF'
 #define DOWNLOAD_PROTO_HTTP
 #define DOWNLOAD_PROTO_HTTPS
 #define IMAGE_SCRIPT
+#define IMAGE_PNG
 #define NET_PROTO_IPV4
+#define CONSOLE_CMD
+#define PCI_CMD
 #define PING_CMD
 #define NSLOOKUP_CMD
 #define POWEROFF_CMD
 #define REBOOT_CMD
+EOF
+
+cat > config/local/console.h <<'EOF'
+#define CONSOLE_FRAMEBUFFER
+#define CONSOLE_VESAFB
 EOF
 
 make -j"${JOBS}" bin-x86_64-efi/snponly.efi EMBED="${SCRIPT_DIR}/chain.ipxe"
