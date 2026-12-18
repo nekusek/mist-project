@@ -238,9 +238,9 @@ download_file() {
     _dl_out="$2"
     _dl_label="$3"
     echo "-> Downloading ${_dl_label}..."
-    if ! curl -fL --progress-bar --connect-timeout 15 --retry 2 -o "${_dl_out}" "${_dl_url}"; then
+    if ! curl -fL --progress-bar --connect-timeout 15 --speed-time 15 --speed-limit 1024 --retry 1 -o "${_dl_out}" "${_dl_url}"; then
         echo "   Retrying ${_dl_label} over IPv4..."
-        curl -4 -fL --progress-bar --connect-timeout 15 --retry 2 -o "${_dl_out}" "${_dl_url}"
+        curl -4 -fL --progress-bar --connect-timeout 15 --speed-time 15 --speed-limit 1024 --retry 2 -o "${_dl_out}" "${_dl_url}"
     fi
 }
 
