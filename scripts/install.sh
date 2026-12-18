@@ -233,19 +233,31 @@ if ui_confirm "Enable automatic daily update checks from GitHub Releases?"; then
     AUTO_UPDATE="yes"
 fi
 
-echo "Downloading latest release artifacts from github.com/${REPO}..."
+download_file() {
+    _dl_url="$1"
+    _dl_out="$2"
+    _dl_label="$3"
+    echo "-> Downloading ${_dl_label}..."
+    if ! curl -fL --progress-bar --connect-timeout 15 --retry 2 -o "${_dl_out}" "${_dl_url}"; then
+        echo "   Retrying ${_dl_label} over IPv4..."
+        curl -4 -fL --progress-bar --connect-timeout 15 --retry 2 -o "${_dl_out}" "${_dl_url}"
+    fi
+}
+
+echo ""
+echo "[1/5] Downloading release checksums and server binary from github.com/${REPO}..."
 RELEASE_BASE="https://github.com/${REPO}/releases/latest/download"
 SUM_FILE="${TMP_DIR}/checksums.txt"
-curl -fsSL --retry 3 -o "${SUM_FILE}" "${RELEASE_BASE}/checksums.txt"
+download_file "${RELEASE_BASE}/checksums.txt" "${SUM_FILE}" "checksums.txt"
 
 BIN_ASSET="mist-server-linux-${ARCH}"
-curl -fsSL --retry 3 -o "${TMP_DIR}/${BIN_ASSET}" "${RELEASE_BASE}/${BIN_ASSET}"
+download_file "${RELEASE_BASE}/${BIN_ASSET}" "${TMP_DIR}/${BIN_ASSET}" "${BIN_ASSET}"
 verify_sha256 "${TMP_DIR}/${BIN_ASSET}" "${BIN_ASSET}" "${SUM_FILE}"
 install -m 0755 "${TMP_DIR}/${BIN_ASSET}" /usr/local/bin/mist
 
 if ! command -v udp-sender >/dev/null 2>&1; then
     UDP_ASSET="udp-sender-linux-${ARCH}"
-    if curl -fsSL --retry 2 -o "${TMP_DIR}/${UDP_ASSET}" "${RELEASE_BASE}/${UDP_ASSET}" 2>/dev/null; then
+    if download_file "${RELEASE_BASE}/${UDP_ASSET}" "${TMP_DIR}/${UDP_ASSET}" "${UDP_ASSET}" 2>/dev/null; then
         verify_sha256 "${TMP_DIR}/${UDP_ASSET}" "${UDP_ASSET}" "${SUM_FILE}"
         install -m 0755 "${TMP_DIR}/${UDP_ASSET}" /usr/local/bin/udp-sender
     else
@@ -253,13 +265,17 @@ if ! command -v udp-sender >/dev/null 2>&1; then
     fi
 fi
 
+echo ""
+echo "[2/5] Downloading iPXE, Linux 6.12 LTS kernel, and initramfs..."
 mkdir -p /etc/mist "${IMAGES_DIR}" "${TFTP_DIR}"
 for artifact in snponly.efi ipxe.efi undionly.kpxe vmlinuz-mist initramfs-mist.cpio.zst; do
-    echo "Downloading ${artifact}..."
-    curl -fsSL --retry 3 -o "${TMP_DIR}/${artifact}" "${RELEASE_BASE}/${artifact}"
+    download_file "${RELEASE_BASE}/${artifact}" "${TMP_DIR}/${artifact}" "${artifact}"
     verify_sha256 "${TMP_DIR}/${artifact}" "${artifact}" "${SUM_FILE}"
     install -m 0644 "${TMP_DIR}/${artifact}" "${TFTP_DIR}/${artifact}"
 done
+
+echo ""
+echo "[3/5] Writing configuration and creating admin user..."
 
 if [ ! -f /etc/mist/config.json ]; then
     cat > /etc/mist/config.json <<EOF
@@ -281,6 +297,8 @@ fi
 /usr/local/bin/mist -config /etc/mist/config.json reset-password "${ADMIN_USER}" "${ADMIN_PASS}"
 
 if [ "${PXE_MODE}" != "Skip dnsmasq configuration" ]; then
+    echo ""
+    echo "[4/5] Configuring dnsmasq ProxyDHCP & TFTP..."
     mkdir -p /etc/dnsmasq.d
     cat > /etc/dnsmasq.d/mist-proxydhcp.conf <<EOF
 port=0
@@ -308,6 +326,8 @@ EOF
     fi
 fi
 
+echo ""
+echo "[5/5] Enabling services and firewall rules..."
 if [ "${INIT_SYS}" = "systemd" ]; then
     cat > /etc/systemd/system/mist.service <<'EOF'
 [Unit]
