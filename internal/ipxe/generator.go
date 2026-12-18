@@ -65,6 +65,9 @@ func renderTaskBoot(ctx BootContext) string {
 			fmt.Sprintf("mist_mcast_session=%d", ctx.Mcast.ID),
 		)
 	}
+	if extra := strings.TrimSpace(ctx.PXE.KernelArgs); extra != "" {
+		args = append(args, extra)
+	}
 
 	var b strings.Builder
 	b.WriteString(fmt.Sprintf("echo Mist Project: starting %s task #%d (%s)\n", ctx.Task.Type, ctx.Task.ID, ctx.Image.Name))

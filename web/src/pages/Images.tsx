@@ -1,20 +1,22 @@
 import { useState } from "react";
 import { ChevronDown, ChevronRight, Disc, Lock, Pencil, Plus, Trash2 } from "lucide-react";
 import { api } from "../api/client";
+import { ConfirmModal } from "../components/ConfirmModal";
 import { Modal } from "../components/Modal";
-import type { DiskImage } from "../types";
+import type { DiskImage, NotifyFn } from "../types";
 import { formatBytes } from "../utils/format";
 
 interface Props {
   images: DiskImage[];
   onRefresh: () => void;
-  onNotify: (msg: string) => void;
+  onNotify: NotifyFn;
 }
 
 export function Images({ images, onRefresh, onNotify }: Props) {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<DiskImage | null>(null);
   const [expandedID, setExpandedID] = useState<number | null>(null);
+  const [confirmImg, setConfirmImg] = useState<DiskImage | null>(null);
 
   const [name, setName] = useState("");
   const [osType, setOSType] = useState("windows");
@@ -56,26 +58,30 @@ export function Images({ images, onRefresh, onNotify }: Props) {
 
   const saveImage = async (e: React.FormEvent) => {
     e.preventDefault();
-    const payload = {
-      name,
-      os_type: osType,
-      disk_layout: layout,
-      image_type: imageType,
-      zstd_level: zstdLevel,
-      resizable,
-      is_protected: isProtected,
-      is_enabled: isEnabled,
-      description,
-    };
-    if (editing) {
-      await api.updateImage(editing.id, payload);
-      onNotify(`Image "${name}" updated`);
-    } else {
-      await api.createImage(payload);
-      onNotify(`Image "${name}" created`);
+    try {
+      const payload = {
+        name,
+        os_type: osType,
+        disk_layout: layout,
+        image_type: imageType,
+        zstd_level: zstdLevel,
+        resizable,
+        is_protected: isProtected,
+        is_enabled: isEnabled,
+        description,
+      };
+      if (editing) {
+        await api.updateImage(editing.id, payload);
+        onNotify(`Image "${name}" updated`);
+      } else {
+        await api.createImage(payload);
+        onNotify(`Image "${name}" created`);
+      }
+      setModalOpen(false);
+      onRefresh();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Failed to save image", "error");
     }
-    setModalOpen(false);
-    onRefresh();
   };
 
   return (
@@ -158,12 +164,7 @@ export function Images({ images, onRefresh, onNotify }: Props) {
                     <button
                       disabled={img.is_protected}
                       title={img.is_protected ? "Protected image cannot be deleted" : "Delete image"}
-                      onClick={async () => {
-                        if (!confirm(`Delete image "${img.name}" and its files?`)) return;
-                        await api.deleteImage(img.id);
-                        onNotify(`Image "${img.name}" deleted`);
-                        onRefresh();
-                      }}
+                      onClick={() => setConfirmImg(img)}
                       className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/10 disabled:opacity-30 cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -275,6 +276,25 @@ export function Images({ images, onRefresh, onNotify }: Props) {
           </div>
         </form>
       </Modal>
+
+      <ConfirmModal
+        open={!!confirmImg}
+        title={`Delete ${confirmImg?.name ?? ""}`}
+        message="Permanently delete this disk image definition and all captured .partclone.zst files from disk?"
+        onCancel={() => setConfirmImg(null)}
+        onConfirm={async () => {
+          if (!confirmImg) return;
+          try {
+            await api.deleteImage(confirmImg.id);
+            onNotify(`Image "${confirmImg.name}" deleted`);
+            onRefresh();
+          } catch (err) {
+            onNotify(err instanceof Error ? err.message : "Failed to delete image", "error");
+          } finally {
+            setConfirmImg(null);
+          }
+        }}
+      />
     </div>
   );
 }

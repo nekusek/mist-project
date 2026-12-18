@@ -1,4 +1,4 @@
-import { Activity, ArrowUpRight, CheckCircle2, Cpu, Disc, HardDrive, Monitor, Radio, Server, ShieldAlert } from "lucide-react";
+import { Activity, ArrowUpRight, CheckCircle2, Circle, Cpu, Disc, HardDrive, Monitor, Radio, Rocket, Server, ShieldAlert } from "lucide-react";
 import { BandwidthChart } from "../components/BandwidthChart";
 import type { AuditLog, BandwidthPoint, DashboardData, DiskImage, MulticastSession, Task } from "../types";
 import { formatBytes, formatSpeed, statusColor } from "../utils/format";
@@ -24,6 +24,9 @@ export function Dashboard({ data, tasks, multicasts, images, bandwidth, auditLog
     .filter((i) => i.compressed_bytes > 0)
     .sort((a, b) => b.compressed_bytes - a.compressed_bytes)
     .slice(0, 4);
+
+  const hasCapturedImage = images.some((i) => i.compressed_bytes > 0);
+  const showChecklist = (data?.counts.rooms ?? 0) === 0 || (data?.counts.hosts ?? 0) === 0 || !hasCapturedImage;
 
   const kpis = [
     {
@@ -64,8 +67,40 @@ export function Dashboard({ data, tasks, multicasts, images, bandwidth, auditLog
     },
   ];
 
+  const checklistSteps = [
+    { done: (data?.counts.rooms ?? 0) > 0, label: "Create your first Computer Lab / Room", tab: "rooms" },
+    { done: (data?.counts.images ?? 0) > 0, label: "Define a Disk Image target (Windows/Linux)", tab: "images" },
+    { done: (data?.counts.hosts ?? 0) > 0, label: "PXE-boot a workstation & run Quick/Full Registration", tab: "hosts" },
+    { done: hasCapturedImage, label: "Capture golden image or launch Multicast Deploy", tab: "rooms" },
+  ];
+
   return (
     <div className="space-y-6">
+      {showChecklist && (
+        <div className="rounded-2xl border border-indigo-500/30 bg-gradient-to-r from-indigo-500/10 via-sky-500/5 to-transparent p-5">
+          <div className="flex items-center gap-2 mb-3">
+            <Rocket className="w-4 h-4 text-indigo-500" />
+            <h2 className="font-semibold text-sm">Lab Readiness Checklist</h2>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
+            {checklistSteps.map((s) => (
+              <button
+                key={s.label}
+                onClick={() => onNavigate(s.tab)}
+                className="flex items-center gap-2.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 px-3 py-2.5 text-left text-xs hover:border-indigo-500/50 transition cursor-pointer"
+              >
+                {s.done ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                ) : (
+                  <Circle className="w-4 h-4 text-slate-400 shrink-0" />
+                )}
+                <span className={s.done ? "line-through text-slate-400" : "font-medium"}>{s.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {kpis.map((k) => (
           <button

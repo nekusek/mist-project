@@ -128,6 +128,24 @@ export const api = {
     request<Host>(`/api/v1/hosts/${id}`, { method: "PUT", body: JSON.stringify(data) }),
   deleteHost: (id: number) =>
     request<{ ok: boolean }>(`/api/v1/hosts/${id}`, { method: "DELETE" }),
+  batchHosts: (payload: {
+    action: "wol" | "deploy" | "move_room" | "delete";
+    host_ids: number[];
+    room_id?: number | null;
+    image_id?: number;
+    wake?: boolean;
+  }) =>
+    request<{ affected: number }>("/api/v1/hosts/batch", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getHostSnapins: (id: number) =>
+    request<{ snapin_ids: number[] }>(`/api/v1/hosts/${id}/snapins`),
+  setHostSnapins: (id: number, snapin_ids: number[]) =>
+    request<{ ok: boolean }>(`/api/v1/hosts/${id}/snapins`, {
+      method: "PUT",
+      body: JSON.stringify({ snapin_ids }),
+    }),
   importHostsCSV: (csv: string, room_id: number | null) =>
     request<{ imported: number }>("/api/v1/hosts/import", {
       method: "POST",
@@ -155,6 +173,8 @@ export const api = {
     request<{ ok: boolean }>(`/api/v1/images/${id}`, { method: "DELETE" }),
 
   listTasks: () => request<Task[]>("/api/v1/tasks"),
+  clearCompletedTasks: () =>
+    request<{ ok: boolean }>("/api/v1/tasks/clear-completed", { method: "POST" }),
   cancelTask: (id: number) =>
     request<{ ok: boolean }>(`/api/v1/tasks/${id}/cancel`, { method: "POST" }),
 

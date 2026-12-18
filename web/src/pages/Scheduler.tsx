@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { CalendarClock, Plus, Trash2 } from "lucide-react";
 import { api } from "../api/client";
+import { ConfirmModal } from "../components/ConfirmModal";
 import { Modal } from "../components/Modal";
-import type { DiskImage, Host, Room, ScheduledTask } from "../types";
+import type { DiskImage, Host, NotifyFn, Room, ScheduledTask } from "../types";
 
 interface Props {
   schedules: ScheduledTask[];
@@ -10,11 +11,12 @@ interface Props {
   hosts: Host[];
   images: DiskImage[];
   onRefresh: () => void;
-  onNotify: (msg: string) => void;
+  onNotify: NotifyFn;
 }
 
 export function Scheduler({ schedules, rooms, hosts, images, onRefresh, onNotify }: Props) {
   const [modalOpen, setModalOpen] = useState(false);
+  const [confirmSched, setConfirmSched] = useState<ScheduledTask | null>(null);
   const [name, setName] = useState("");
   const [action, setAction] = useState<"wol" | "deploy" | "multicast_deploy">("multicast_deploy");
   const [targetType, setTargetType] = useState<"room" | "host">("room");
@@ -34,20 +36,24 @@ export function Scheduler({ schedules, rooms, hosts, images, onRefresh, onNotify
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
-    await api.createSchedule({
-      name,
-      action,
-      target_type: targetType,
-      target_id: Number(targetID),
-      image_id: action === "wol" ? null : imageID ? Number(imageID) : null,
-      schedule_type: scheduleType,
-      run_at: scheduleType === "once" && runAt ? new Date(runAt).toISOString() : null,
-      cron_expr: scheduleType === "recurring" ? cronExpr : "",
-      wake_hosts: wakeHosts,
-    });
-    onNotify(`Schedule "${name}" created`);
-    setModalOpen(false);
-    onRefresh();
+    try {
+      await api.createSchedule({
+        name,
+        action,
+        target_type: targetType,
+        target_id: Number(targetID),
+        image_id: action === "wol" ? null : imageID ? Number(imageID) : null,
+        schedule_type: scheduleType,
+        run_at: scheduleType === "once" && runAt ? new Date(runAt).toISOString() : null,
+        cron_expr: scheduleType === "recurring" ? cronExpr : "",
+        wake_hosts: wakeHosts,
+      });
+      onNotify(`Schedule "${name}" created`);
+      setModalOpen(false);
+      onRefresh();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Failed to create schedule", "error");
+    }
   };
 
   return (
@@ -107,11 +113,7 @@ export function Scheduler({ schedules, rooms, hosts, images, onRefresh, onNotify
                 </td>
                 <td className="px-4 py-3 text-right">
                   <button
-                    onClick={async () => {
-                      await api.deleteSchedule(s.id);
-                      onNotify(`Schedule "${s.name}" removed`);
-                      onRefresh();
-                    }}
+                    onClick={() => setConfirmSched(s)}
                     className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/10 cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -205,6 +207,25 @@ export function Scheduler({ schedules, rooms, hosts, images, onRefresh, onNotify
           </div>
         </form>
       </Modal>
+
+      <ConfirmModal
+        open={!!confirmSched}
+        title={`Delete ${confirmSched?.name ?? ""}`}
+        message="Remove this scheduled automation?"
+        onCancel={() => setConfirmSched(null)}
+        onConfirm={async () => {
+          if (!confirmSched) return;
+          try {
+            await api.deleteSchedule(confirmSched.id);
+            onNotify(`Schedule "${confirmSched.name}" removed`);
+            onRefresh();
+          } catch (err) {
+            onNotify(err instanceof Error ? err.message : "Failed to delete schedule", "error");
+          } finally {
+            setConfirmSched(null);
+          }
+        }}
+      />
     </div>
   );
 }

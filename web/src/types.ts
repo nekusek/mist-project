@@ -192,12 +192,16 @@ export interface PXESettings {
   default_item: string;
   theme: string;
   deploy_pin: string;
+  kernel_args: string;
   show_quick_image: boolean;
   show_capture: boolean;
   show_multicast: boolean;
   show_diag: boolean;
   use_background: boolean;
 }
+
+export type NotifyKind = "success" | "error" | "info";
+export type NotifyFn = (msg: string, kind?: NotifyKind) => void;
 
 export interface BandwidthPoint {
   ts: number;

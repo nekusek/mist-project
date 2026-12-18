@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Ban, Download, FolderCheck, Pencil, Plus, Power, Radio, Trash2 } from "lucide-react";
 import { api } from "../api/client";
+import { ConfirmModal } from "../components/ConfirmModal";
 import { Modal } from "../components/Modal";
-import type { DiskImage, MulticastDefaults, NetInterfaceInfo, Room } from "../types";
+import type { DiskImage, MulticastDefaults, NetInterfaceInfo, NotifyFn, Room } from "../types";
 
 interface Props {
   rooms: Room[];
@@ -10,7 +11,7 @@ interface Props {
   interfaces: NetInterfaceInfo[];
   mcastDefaults: MulticastDefaults | null;
   onRefresh: () => void;
-  onNotify: (msg: string) => void;
+  onNotify: NotifyFn;
 }
 
 export function Rooms({ rooms, images, interfaces, mcastDefaults, onRefresh, onNotify }: Props) {
@@ -36,6 +37,8 @@ export function Rooms({ rooms, images, interfaces, mcastDefaults, onRefresh, onN
   const [batchImageID, setBatchImageID] = useState("");
   const [batchWake, setBatchWake] = useState(true);
 
+  const [confirmRoom, setConfirmRoom] = useState<Room | null>(null);
+
   const openCreate = () => {
     setEditing(null);
     setName("");
@@ -58,22 +61,26 @@ export function Rooms({ rooms, images, interfaces, mcastDefaults, onRefresh, onN
 
   const saveRoom = async (e: React.FormEvent) => {
     e.preventDefault();
-    const payload = {
-      name,
-      description,
-      subnet_cidr: subnetCIDR,
-      broadcast_ip: broadcastIP,
-      default_image_id: defaultImageID ? Number(defaultImageID) : null,
-    };
-    if (editing) {
-      await api.updateRoom(editing.id, payload);
-      onNotify(`Room "${name}" updated`);
-    } else {
-      await api.createRoom(payload);
-      onNotify(`Room "${name}" created`);
+    try {
+      const payload = {
+        name,
+        description,
+        subnet_cidr: subnetCIDR,
+        broadcast_ip: broadcastIP,
+        default_image_id: defaultImageID ? Number(defaultImageID) : null,
+      };
+      if (editing) {
+        await api.updateRoom(editing.id, payload);
+        onNotify(`Room "${name}" updated`);
+      } else {
+        await api.createRoom(payload);
+        onNotify(`Room "${name}" created`);
+      }
+      setEditModal(false);
+      onRefresh();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Failed to save room", "error");
     }
-    setEditModal(false);
-    onRefresh();
   };
 
   const openMulticast = (r: Room) => {
@@ -90,33 +97,41 @@ export function Rooms({ rooms, images, interfaces, mcastDefaults, onRefresh, onN
   const launchMulticast = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!mcastRoom) return;
-    await api.startRoomMulticast(mcastRoom.id, {
-      image_id: Number(mcastImageID),
-      interface: mcastIface,
-      mcast_addr: mcastAddr,
-      min_receivers: Number(minReceivers),
-      max_wait_sec: Number(maxWaitSec),
-      max_bitrate: maxBitrate,
-      ttl: Number(ttl),
-      wake_hosts: wakeHosts,
-    });
-    onNotify(`Multicast session started for ${mcastRoom.name}`);
-    setMcastRoom(null);
-    onRefresh();
+    try {
+      await api.startRoomMulticast(mcastRoom.id, {
+        image_id: Number(mcastImageID),
+        interface: mcastIface,
+        mcast_addr: mcastAddr,
+        min_receivers: Number(minReceivers),
+        max_wait_sec: Number(maxWaitSec),
+        max_bitrate: maxBitrate,
+        ttl: Number(ttl),
+        wake_hosts: wakeHosts,
+      });
+      onNotify(`Multicast session started for ${mcastRoom.name}`);
+      setMcastRoom(null);
+      onRefresh();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Failed to start multicast", "error");
+    }
   };
 
   const submitBatch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!batchRoom) return;
-    if (batchRoom.mode === "unicast") {
-      const res = await api.deployRoomAll(batchRoom.room.id, Number(batchImageID), batchWake);
-      onNotify(`Queued Unicast deploy for ${res.queued}/${res.total} hosts in ${batchRoom.room.name}`);
-    } else {
-      await api.assignRoomImage(batchRoom.room.id, Number(batchImageID));
-      onNotify(`Assigned default image to ${batchRoom.room.name} and all its hosts`);
+    try {
+      if (batchRoom.mode === "unicast") {
+        const res = await api.deployRoomAll(batchRoom.room.id, Number(batchImageID), batchWake);
+        onNotify(`Queued Unicast deploy for ${res.queued}/${res.total} hosts in ${batchRoom.room.name}`);
+      } else {
+        await api.assignRoomImage(batchRoom.room.id, Number(batchImageID));
+        onNotify(`Assigned default image to ${batchRoom.room.name} and all its hosts`);
+      }
+      setBatchRoom(null);
+      onRefresh();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Batch operation failed", "error");
     }
-    setBatchRoom(null);
-    onRefresh();
   };
 
   return (
@@ -174,8 +189,12 @@ export function Rooms({ rooms, images, interfaces, mcastDefaults, onRefresh, onN
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     onClick={async () => {
-                      const res = await api.wakeRoom(r.id);
-                      onNotify(`Sent Wake-on-LAN to ${res.woken_hosts}/${res.total_hosts} hosts in ${r.name}`);
+                      try {
+                        const res = await api.wakeRoom(r.id);
+                        onNotify(`Sent Wake-on-LAN to ${res.woken_hosts}/${res.total_hosts} hosts in ${r.name}`);
+                      } catch (err) {
+                        onNotify(err instanceof Error ? err.message : "WoL failed", "error");
+                      }
                     }}
                     className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 py-1.5 text-xs font-medium cursor-pointer"
                   >
@@ -215,9 +234,13 @@ export function Rooms({ rooms, images, interfaces, mcastDefaults, onRefresh, onN
                   </button>
                   <button
                     onClick={async () => {
-                      await api.clearRoomTasks(r.id);
-                      onNotify(`Cleared pending tasks in ${r.name}`);
-                      onRefresh();
+                      try {
+                        await api.clearRoomTasks(r.id);
+                        onNotify(`Cleared pending tasks in ${r.name}`);
+                        onRefresh();
+                      } catch (err) {
+                        onNotify(err instanceof Error ? err.message : "Failed to clear tasks", "error");
+                      }
                     }}
                     title="Cancel all pending tasks in room"
                     className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
@@ -231,12 +254,7 @@ export function Rooms({ rooms, images, interfaces, mcastDefaults, onRefresh, onN
                     <Pencil className="w-3.5 h-3.5" />
                   </button>
                   <button
-                    onClick={async () => {
-                      if (!confirm(`Delete room "${r.name}"?`)) return;
-                      await api.deleteRoom(r.id);
-                      onNotify(`Room "${r.name}" deleted`);
-                      onRefresh();
-                    }}
+                    onClick={() => setConfirmRoom(r)}
                     className="p-1.5 rounded-lg hover:bg-rose-500/10 text-rose-500 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -364,6 +382,25 @@ export function Rooms({ rooms, images, interfaces, mcastDefaults, onRefresh, onN
           </div>
         </form>
       </Modal>
+
+      <ConfirmModal
+        open={!!confirmRoom}
+        title={`Delete ${confirmRoom?.name ?? ""}`}
+        message="Delete this room? Registered hosts inside it will remain in inventory as unassigned."
+        onCancel={() => setConfirmRoom(null)}
+        onConfirm={async () => {
+          if (!confirmRoom) return;
+          try {
+            await api.deleteRoom(confirmRoom.id);
+            onNotify(`Room "${confirmRoom.name}" deleted`);
+            onRefresh();
+          } catch (err) {
+            onNotify(err instanceof Error ? err.message : "Failed to delete room", "error");
+          } finally {
+            setConfirmRoom(null);
+          }
+        }}
+      />
     </div>
   );
 }

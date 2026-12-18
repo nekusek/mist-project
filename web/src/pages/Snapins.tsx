@@ -1,18 +1,20 @@
 import { useState } from "react";
 import { Pencil, Plus, Terminal, Trash2 } from "lucide-react";
 import { api } from "../api/client";
+import { ConfirmModal } from "../components/ConfirmModal";
 import { Modal } from "../components/Modal";
-import type { Snapin } from "../types";
+import type { NotifyFn, Snapin } from "../types";
 
 interface Props {
   snapins: Snapin[];
   onRefresh: () => void;
-  onNotify: (msg: string) => void;
+  onNotify: NotifyFn;
 }
 
 export function Snapins({ snapins, onRefresh, onNotify }: Props) {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Snapin | null>(null);
+  const [confirmSnapin, setConfirmSnapin] = useState<Snapin | null>(null);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [runWith, setRunWith] = useState("powershell.exe");
@@ -47,24 +49,28 @@ export function Snapins({ snapins, onRefresh, onNotify }: Props) {
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    const payload = {
-      name,
-      description,
-      run_with: runWith,
-      run_with_args: runWithArgs,
-      command,
-      timeout_sec: timeoutSec,
-      enabled,
-    };
-    if (editing) {
-      await api.updateSnapin(editing.id, payload);
-      onNotify(`Snapin "${name}" updated`);
-    } else {
-      await api.createSnapin(payload);
-      onNotify(`Snapin "${name}" created`);
+    try {
+      const payload = {
+        name,
+        description,
+        run_with: runWith,
+        run_with_args: runWithArgs,
+        command,
+        timeout_sec: timeoutSec,
+        enabled,
+      };
+      if (editing) {
+        await api.updateSnapin(editing.id, payload);
+        onNotify(`Snapin "${name}" updated`);
+      } else {
+        await api.createSnapin(payload);
+        onNotify(`Snapin "${name}" created`);
+      }
+      setModalOpen(false);
+      onRefresh();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Failed to save snapin", "error");
     }
-    setModalOpen(false);
-    onRefresh();
   };
 
   return (
@@ -100,12 +106,7 @@ export function Snapins({ snapins, onRefresh, onNotify }: Props) {
                   <Pencil className="w-3.5 h-3.5" />
                 </button>
                 <button
-                  onClick={async () => {
-                    if (!confirm(`Delete snapin "${sn.name}"?`)) return;
-                    await api.deleteSnapin(sn.id);
-                    onNotify(`Snapin "${sn.name}" deleted`);
-                    onRefresh();
-                  }}
+                  onClick={() => setConfirmSnapin(sn)}
                   className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/10 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -166,6 +167,25 @@ export function Snapins({ snapins, onRefresh, onNotify }: Props) {
           </div>
         </form>
       </Modal>
+
+      <ConfirmModal
+        open={!!confirmSnapin}
+        title={`Delete ${confirmSnapin?.name ?? ""}`}
+        message="Remove this snapin and unassign it from all workstations?"
+        onCancel={() => setConfirmSnapin(null)}
+        onConfirm={async () => {
+          if (!confirmSnapin) return;
+          try {
+            await api.deleteSnapin(confirmSnapin.id);
+            onNotify(`Snapin "${confirmSnapin.name}" deleted`);
+            onRefresh();
+          } catch (err) {
+            onNotify(err instanceof Error ? err.message : "Failed to delete snapin", "error");
+          } finally {
+            setConfirmSnapin(null);
+          }
+        }}
+      />
     </div>
   );
 }

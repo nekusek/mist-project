@@ -205,6 +205,7 @@ type PXESettings struct {
 	DefaultItem    string `json:"default_item"`
 	Theme          string `json:"theme"`
 	DeployPIN      string `json:"deploy_pin"`
+	KernelArgs     string `json:"kernel_args"`
 	ShowQuickImage bool   `json:"show_quick_image"`
 	ShowCapture    bool   `json:"show_capture"`
 	ShowMulticast  bool   `json:"show_multicast"`

@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { Copy, KeyRound, Plus, RefreshCw, Save, Sparkles, Trash2, Users } from "lucide-react";
 import { api } from "../api/client";
+import { ConfirmModal } from "../components/ConfirmModal";
 import { Modal } from "../components/Modal";
-import type { NetInterfaceInfo, ReleaseInfo, SettingsResponse, User } from "../types";
+import type { NetInterfaceInfo, NotifyFn, ReleaseInfo, SettingsResponse, User } from "../types";
 
 interface Props {
   interfaces: NetInterfaceInfo[];
-  onNotify: (msg: string) => void;
+  onNotify: NotifyFn;
 }
 
 export function Settings({ interfaces, onNotify }: Props) {
@@ -21,6 +22,7 @@ export function Settings({ interfaces, onNotify }: Props) {
   const [release, setRelease] = useState<ReleaseInfo | null>(null);
   const [checking, setChecking] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [confirmUpdate, setConfirmUpdate] = useState(false);
 
   const [users, setUsers] = useState<User[]>([]);
   const [userModal, setUserModal] = useState(false);
@@ -29,6 +31,7 @@ export function Settings({ interfaces, onNotify }: Props) {
 
   const [pwUser, setPwUser] = useState<User | null>(null);
   const [pwVal, setPwVal] = useState("");
+  const [confirmDeleteUser, setConfirmDeleteUser] = useState<User | null>(null);
 
   const loadAll = async () => {
     const [res, us] = await Promise.all([api.settings(), api.listUsers()]);
@@ -48,15 +51,19 @@ export function Settings({ interfaces, onNotify }: Props) {
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    await api.updateSettings({
-      public_url: publicURL,
-      mcast_interface: mcastIface,
-      mcast_min_receivers: minReceivers,
-      mcast_max_wait_sec: maxWaitSec,
-      mcast_max_bitrate: maxBitrate,
-      mcast_ttl: ttl,
-    });
-    onNotify("Settings saved");
+    try {
+      await api.updateSettings({
+        public_url: publicURL,
+        mcast_interface: mcastIface,
+        mcast_min_receivers: minReceivers,
+        mcast_max_wait_sec: maxWaitSec,
+        mcast_max_bitrate: maxBitrate,
+        mcast_ttl: ttl,
+      });
+      onNotify("Settings saved");
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Failed to save settings", "error");
+    }
   };
 
   const checkUpdates = async () => {
@@ -64,21 +71,21 @@ export function Settings({ interfaces, onNotify }: Props) {
     try {
       setRelease(await api.checkUpdates());
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : "Update check failed");
+      onNotify(err instanceof Error ? err.message : "Update check failed", "error");
     } finally {
       setChecking(false);
     }
   };
 
   const applyUpdate = async () => {
-    if (!confirm("Download verified update and restart Mist Server?")) return;
+    setConfirmUpdate(false);
     setApplying(true);
     try {
       const info = await api.applyUpdate();
       setRelease(info);
-      onNotify(`Updated to ${info.latest_version}. Server restarting...`);
+      onNotify(`Updated to ${info.latest_version}. Server restarting...`, "info");
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : "Update failed");
+      onNotify(err instanceof Error ? err.message : "Update failed", "error");
     } finally {
       setApplying(false);
     }
@@ -187,12 +194,7 @@ export function Settings({ interfaces, onNotify }: Props) {
                     </button>
                     {users.length > 1 && (
                       <button
-                        onClick={async () => {
-                          if (!confirm(`Delete user "${u.username}"?`)) return;
-                          await api.deleteUser(u.id);
-                          onNotify(`Deleted user "${u.username}"`);
-                          void loadAll();
-                        }}
+                        onClick={() => setConfirmDeleteUser(u)}
                         className="p-1.5 rounded-lg hover:bg-rose-500/10 text-rose-500 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -232,7 +234,7 @@ export function Settings({ interfaces, onNotify }: Props) {
                 </div>
                 {release.update_available ? (
                   <button
-                    onClick={applyUpdate}
+                    onClick={() => setConfirmUpdate(true)}
                     disabled={applying}
                     className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white py-2 text-sm font-medium cursor-pointer"
                   >
@@ -254,10 +256,14 @@ export function Settings({ interfaces, onNotify }: Props) {
         <form
           onSubmit={async (e) => {
             e.preventDefault();
-            await api.createUser(newUsername, newPassword, "admin");
-            onNotify(`User "${newUsername}" created`);
-            setUserModal(false);
-            void loadAll();
+            try {
+              await api.createUser(newUsername, newPassword, "admin");
+              onNotify(`User "${newUsername}" created`);
+              setUserModal(false);
+              void loadAll();
+            } catch (err) {
+              onNotify(err instanceof Error ? err.message : "Failed to create user", "error");
+            }
           }}
           className="space-y-3"
         >
@@ -281,9 +287,13 @@ export function Settings({ interfaces, onNotify }: Props) {
           onSubmit={async (e) => {
             e.preventDefault();
             if (!pwUser) return;
-            await api.changeUserPassword(pwUser.id, pwVal);
-            onNotify(`Password updated for ${pwUser.username}`);
-            setPwUser(null);
+            try {
+              await api.changeUserPassword(pwUser.id, pwVal);
+              onNotify(`Password updated for ${pwUser.username}`);
+              setPwUser(null);
+            } catch (err) {
+              onNotify(err instanceof Error ? err.message : "Failed to update password", "error");
+            }
           }}
           className="space-y-3"
         >
@@ -297,6 +307,35 @@ export function Settings({ interfaces, onNotify }: Props) {
           </div>
         </form>
       </Modal>
+
+      <ConfirmModal
+        open={!!confirmDeleteUser}
+        title={`Delete User ${confirmDeleteUser?.username ?? ""}`}
+        message="Remove this administrator account?"
+        onCancel={() => setConfirmDeleteUser(null)}
+        onConfirm={async () => {
+          if (!confirmDeleteUser) return;
+          try {
+            await api.deleteUser(confirmDeleteUser.id);
+            onNotify(`Deleted user "${confirmDeleteUser.username}"`);
+            void loadAll();
+          } catch (err) {
+            onNotify(err instanceof Error ? err.message : "Failed to delete user", "error");
+          } finally {
+            setConfirmDeleteUser(null);
+          }
+        }}
+      />
+
+      <ConfirmModal
+        open={confirmUpdate}
+        title={`Install Update ${release?.latest_version ?? ""}`}
+        message="Download the verified binary from GitHub Releases and restart mist-server? Captured images and database remain untouched."
+        confirmLabel="Update & Restart"
+        danger={false}
+        onCancel={() => setConfirmUpdate(false)}
+        onConfirm={applyUpdate}
+      />
     </div>
   );
 }

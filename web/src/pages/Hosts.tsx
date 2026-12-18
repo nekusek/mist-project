@@ -1,25 +1,30 @@
-import { useState } from "react";
-import { Download, FileDown, FileUp, Network, Pencil, Plus, Power, ShieldCheck, Trash2, Upload, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Download, FileDown, FileUp, FolderInput, Network, Pencil, Plus, Power, ShieldCheck, Terminal, Trash2, Upload, X } from "lucide-react";
 import { api } from "../api/client";
+import { ConfirmModal } from "../components/ConfirmModal";
 import { Modal } from "../components/Modal";
-import type { DiskImage, Host, Room } from "../types";
-import { formatBytes } from "../utils/format";
+import type { DiskImage, Host, NotifyFn, Room, Snapin, Task } from "../types";
+import { formatBytes, statusColor } from "../utils/format";
 
 interface Props {
   hosts: Host[];
   rooms: Room[];
   images: DiskImage[];
+  snapins: Snapin[];
+  tasks: Task[];
   onRefresh: () => void;
-  onNotify: (msg: string) => void;
+  onNotify: NotifyFn;
 }
 
-export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
+export function Hosts({ hosts, rooms, images, snapins, tasks, onRefresh, onNotify }: Props) {
   const [filterRoom, setFilterRoom] = useState<string>("");
   const [search, setSearch] = useState("");
+  const [selectedIDs, setSelectedIDs] = useState<number[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Host | null>(null);
   const [inspecting, setInspecting] = useState<Host | null>(null);
-  const [inspectTab, setInspectTab] = useState<"hw" | "nics" | "domain">("hw");
+  const [inspectTab, setInspectTab] = useState<"hw" | "nics" | "snapins" | "domain">("hw");
+  const [hostSnapinIDs, setHostSnapinIDs] = useState<number[]>([]);
 
   const [name, setName] = useState("");
   const [primaryMAC, setPrimaryMAC] = useState("");
@@ -38,9 +43,21 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
   const [taskImageID, setTaskImageID] = useState("");
   const [taskWake, setTaskWake] = useState(true);
 
+  const [batchModal, setBatchModal] = useState<"deploy" | "move_room" | null>(null);
+  const [batchImageID, setBatchImageID] = useState("");
+  const [batchRoomID, setBatchRoomID] = useState("");
+  const [batchWake, setBatchWake] = useState(true);
+
   const [csvModal, setCsvModal] = useState(false);
   const [csvText, setCsvText] = useState("name,mac,room\nlab101-pc01,aa:bb:cc:dd:ee:01,Lab 101");
   const [csvRoomID, setCsvRoomID] = useState("");
+
+  const [confirmState, setConfirmState] = useState<{ title: string; message: string; onConfirm: () => Promise<void> } | null>(null);
+
+  useEffect(() => {
+    if (!inspecting) return;
+    api.getHostSnapins(inspecting.id).then((res) => setHostSnapinIDs(res.snapin_ids ?? [])).catch(() => setHostSnapinIDs([]));
+  }, [inspecting]);
 
   const filtered = hosts.filter((h) => {
     if (filterRoom && String(h.room_id ?? "") !== filterRoom) return false;
@@ -54,6 +71,18 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
       (h.product_name || "").toLowerCase().includes(q)
     );
   });
+
+  const allSelected = filtered.length > 0 && filtered.every((h) => selectedIDs.includes(h.id));
+  const toggleSelectAll = () => {
+    if (allSelected) {
+      setSelectedIDs([]);
+    } else {
+      setSelectedIDs(filtered.map((h) => h.id));
+    }
+  };
+  const toggleSelectOne = (id: number) => {
+    setSelectedIDs((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
 
   const openCreate = () => {
     setEditing(null);
@@ -91,31 +120,35 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
 
   const saveHost = async (e: React.FormEvent) => {
     e.preventDefault();
-    const payload: Partial<Host> = {
-      name,
-      primary_mac: primaryMAC,
-      room_id: roomID ? Number(roomID) : null,
-      image_id: imageID ? Number(imageID) : null,
-      boot_mode: bootMode,
-      arch: "x86_64",
-      asset_tag: assetTag,
-      notes,
-      enabled,
-      ad_join: adJoin,
-      ad_domain: adDomain,
-      ad_ou: adOU,
-      hostname_changer: hostnameChanger,
-    };
-    if (editing) {
-      const upd = await api.updateHost(editing.id, payload);
-      if (inspecting?.id === upd.id) setInspecting(upd);
-      onNotify(`Host "${name}" updated`);
-    } else {
-      await api.createHost(payload);
-      onNotify(`Host "${name}" added`);
+    try {
+      const payload: Partial<Host> = {
+        name,
+        primary_mac: primaryMAC,
+        room_id: roomID ? Number(roomID) : null,
+        image_id: imageID ? Number(imageID) : null,
+        boot_mode: bootMode,
+        arch: "x86_64",
+        asset_tag: assetTag,
+        notes,
+        enabled,
+        ad_join: adJoin,
+        ad_domain: adDomain,
+        ad_ou: adOU,
+        hostname_changer: hostnameChanger,
+      };
+      if (editing) {
+        const upd = await api.updateHost(editing.id, payload);
+        if (inspecting?.id === upd.id) setInspecting(upd);
+        onNotify(`Host "${name}" updated`);
+      } else {
+        await api.createHost(payload);
+        onNotify(`Host "${name}" added`);
+      }
+      setModalOpen(false);
+      onRefresh();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Failed to save host", "error");
     }
-    setModalOpen(false);
-    onRefresh();
   };
 
   const openTask = (host: Host, mode: "deploy" | "capture") => {
@@ -129,24 +162,34 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
   const submitTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!taskModal) return;
-    if (taskModal.mode === "deploy") {
-      await api.deployHost(taskModal.host.id, Number(taskImageID), taskWake);
-      onNotify(`Deploy queued for ${taskModal.host.name}`);
-    } else {
-      await api.captureHost(taskModal.host.id, Number(taskImageID), taskWake);
-      onNotify(`Capture queued for ${taskModal.host.name}`);
+    try {
+      if (taskModal.mode === "deploy") {
+        await api.deployHost(taskModal.host.id, Number(taskImageID), taskWake);
+        onNotify(`Deploy queued for ${taskModal.host.name}`);
+      } else {
+        await api.captureHost(taskModal.host.id, Number(taskImageID), taskWake);
+        onNotify(`Capture queued for ${taskModal.host.name}`);
+      }
+      setTaskModal(null);
+      onRefresh();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Failed to queue task", "error");
     }
-    setTaskModal(null);
-    onRefresh();
   };
 
   const importCSV = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await api.importHostsCSV(csvText, csvRoomID ? Number(csvRoomID) : null);
-    onNotify(`Imported ${res.imported} hosts`);
-    setCsvModal(false);
-    onRefresh();
+    try {
+      const res = await api.importHostsCSV(csvText, csvRoomID ? Number(csvRoomID) : null);
+      onNotify(`Imported ${res.imported} hosts`);
+      setCsvModal(false);
+      onRefresh();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "CSV import failed", "error");
+    }
   };
+
+  const hostTasks = inspecting ? tasks.filter((t) => t.host_id === inspecting.id).slice(0, 6) : [];
 
   return (
     <div className="space-y-4">
@@ -192,10 +235,73 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
         </div>
       </div>
 
+      {selectedIDs.length > 0 && (
+        <div className="rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <span className="font-semibold text-indigo-700 dark:text-indigo-300">
+            {selectedIDs.length} workstation(s) selected
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={async () => {
+                try {
+                  const res = await api.batchHosts({ action: "wol", host_ids: selectedIDs });
+                  onNotify(`Sent Wake-on-LAN to ${res.affected} hosts`);
+                } catch (err) {
+                  onNotify(err instanceof Error ? err.message : "Batch WoL failed", "error");
+                }
+              }}
+              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 text-white px-3 py-1.5 font-medium cursor-pointer"
+            >
+              <Power className="w-3.5 h-3.5" /> Wake Selected
+            </button>
+            <button
+              disabled={images.length === 0}
+              onClick={() => {
+                setBatchImageID(images[0] ? String(images[0].id) : "");
+                setBatchWake(true);
+                setBatchModal("deploy");
+              }}
+              className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 text-white px-3 py-1.5 font-medium disabled:opacity-40 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" /> Deploy Selected
+            </button>
+            <button
+              onClick={() => {
+                setBatchRoomID(rooms[0] ? String(rooms[0].id) : "");
+                setBatchModal("move_room");
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-medium cursor-pointer"
+            >
+              <FolderInput className="w-3.5 h-3.5" /> Move to Room
+            </button>
+            <button
+              onClick={() =>
+                setConfirmState({
+                  title: "Delete Selected Hosts",
+                  message: `Permanently delete ${selectedIDs.length} selected workstation(s)?`,
+                  onConfirm: async () => {
+                    const res = await api.batchHosts({ action: "delete", host_ids: selectedIDs });
+                    setSelectedIDs([]);
+                    onNotify(`Deleted ${res.affected} hosts`);
+                    onRefresh();
+                  },
+                })
+              }
+              className="inline-flex items-center gap-1 rounded-lg bg-rose-600 text-white px-3 py-1.5 font-medium cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Delete
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto shadow-xs">
         <table className="w-full text-left text-sm">
           <thead className="border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase tracking-wider text-slate-500">
             <tr>
+              <th className="px-4 py-3 w-8">
+                <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} />
+              </th>
               <th className="px-4 py-3">Workstation</th>
               <th className="px-4 py-3">Lab / Room</th>
               <th className="px-4 py-3">NICs (Dual-NIC)</th>
@@ -211,6 +317,9 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
                 onClick={() => { setInspecting(h); setInspectTab("hw"); }}
                 className="hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
               >
+                <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                  <input type="checkbox" checked={selectedIDs.includes(h.id)} onChange={() => toggleSelectOne(h.id)} />
+                </td>
                 <td className="px-4 py-3">
                   <div className="font-semibold flex items-center gap-2">
                     <span className={`h-2 w-2 rounded-full ${h.enabled ? "bg-emerald-500" : "bg-slate-400"}`} />
@@ -254,8 +363,12 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
                     <button
                       title="Wake-on-LAN"
                       onClick={async () => {
-                        await api.wakeHost(h.id);
-                        onNotify(`WoL sent to ${h.name}`);
+                        try {
+                          await api.wakeHost(h.id);
+                          onNotify(`WoL sent to ${h.name}`);
+                        } catch (err) {
+                          onNotify(err instanceof Error ? err.message : "WoL failed", "error");
+                        }
                       }}
                       className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-emerald-500 cursor-pointer"
                     >
@@ -284,13 +397,18 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
                       <Pencil className="w-4 h-4" />
                     </button>
                     <button
-                      onClick={async () => {
-                        if (!confirm(`Delete host "${h.name}"?`)) return;
-                        await api.deleteHost(h.id);
-                        if (inspecting?.id === h.id) setInspecting(null);
-                        onNotify(`Host "${h.name}" deleted`);
-                        onRefresh();
-                      }}
+                      onClick={() =>
+                        setConfirmState({
+                          title: `Delete ${h.name}`,
+                          message: `Remove workstation "${h.name}" (${h.primary_mac}) from inventory?`,
+                          onConfirm: async () => {
+                            await api.deleteHost(h.id);
+                            if (inspecting?.id === h.id) setInspecting(null);
+                            onNotify(`Host "${h.name}" deleted`);
+                            onRefresh();
+                          },
+                        })
+                      }
                       className="p-1.5 rounded-lg hover:bg-rose-500/10 text-rose-500 cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -301,7 +419,7 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
             ))}
             {filtered.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
+                <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
                   No hosts found. PXE-boot a machine and choose Quick/Full Registration, or import a CSV.
                 </td>
               </tr>
@@ -326,8 +444,8 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
               </button>
             </div>
 
-            <div className="flex gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 text-xs font-medium">
-              {(["hw", "nics", "domain"] as const).map((t) => (
+            <div className="flex flex-wrap gap-1.5 border-b border-slate-200 dark:border-slate-800 pb-2 text-xs font-medium">
+              {(["hw", "nics", "snapins", "domain"] as const).map((t) => (
                 <button
                   key={t}
                   onClick={() => setInspectTab(t)}
@@ -335,7 +453,7 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
                     inspectTab === t ? "bg-indigo-600 text-white" : "text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                   }`}
                 >
-                  {t === "hw" ? "Hardware & Inventory" : t === "nics" ? "Dual-NIC Links" : "AD & Actions"}
+                  {t === "hw" ? "Hardware" : t === "nics" ? "Dual-NIC" : t === "snapins" ? "Snapins" : "AD & Tasks"}
                 </button>
               ))}
             </div>
@@ -383,6 +501,53 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
               </div>
             )}
 
+            {inspectTab === "snapins" && (
+              <div className="space-y-3 text-xs">
+                {snapins.length === 0 ? (
+                  <p className="text-slate-500">No snapins defined yet. Create them in Snapins & Scripts.</p>
+                ) : (
+                  <>
+                    <div className="space-y-2">
+                      {snapins.map((sn) => {
+                        const checked = hostSnapinIDs.includes(sn.id);
+                        return (
+                          <label key={sn.id} className="flex items-center gap-2.5 rounded-xl border border-slate-200 dark:border-slate-800 p-3 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setHostSnapinIDs((prev) =>
+                                  checked ? prev.filter((id) => id !== sn.id) : [...prev, sn.id]
+                                )
+                              }
+                            />
+                            <Terminal className="w-4 h-4 text-indigo-500 shrink-0" />
+                            <div>
+                              <div className="font-semibold">{sn.name}</div>
+                              <div className="text-slate-500">{sn.description || sn.run_with}</div>
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+                    <button
+                      onClick={async () => {
+                        try {
+                          await api.setHostSnapins(inspecting.id, hostSnapinIDs);
+                          onNotify(`Updated snapins for ${inspecting.name}`);
+                        } catch (err) {
+                          onNotify(err instanceof Error ? err.message : "Failed to save snapins", "error");
+                        }
+                      }}
+                      className="rounded-xl bg-indigo-600 text-white px-4 py-2 font-medium cursor-pointer"
+                    >
+                      Save Host Snapins
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+
             {inspectTab === "domain" && (
               <div className="space-y-4 text-xs">
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
@@ -400,7 +565,10 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   <button
-                    onClick={async () => { await api.wakeHost(inspecting.id); onNotify(`WoL sent to ${inspecting.name}`); }}
+                    onClick={async () => {
+                      await api.wakeHost(inspecting.id);
+                      onNotify(`WoL sent to ${inspecting.name}`);
+                    }}
                     className="rounded-xl border border-slate-300 dark:border-slate-700 py-2 font-medium cursor-pointer"
                   >
                     Wake-on-LAN
@@ -419,6 +587,19 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
                   >
                     Capture
                   </button>
+                </div>
+
+                <div className="space-y-2 pt-2">
+                  <div className="font-semibold uppercase tracking-wider text-[11px] text-slate-500">Recent Host Tasks</div>
+                  {hostTasks.map((t) => (
+                    <div key={t.id} className="flex items-center justify-between rounded-lg border border-slate-200 dark:border-slate-800 px-3 py-2">
+                      <div>
+                        <span className="font-mono uppercase font-semibold">{t.type}</span> • {t.image_name}
+                      </div>
+                      <span className={`px-2 py-0.5 rounded-full border ${statusColor(t.status)}`}>{t.status}</span>
+                    </div>
+                  ))}
+                  {hostTasks.length === 0 && <p className="text-slate-500">No tasks recorded for this host.</p>}
                 </div>
               </div>
             )}
@@ -548,6 +729,90 @@ export function Hosts({ hosts, rooms, images, onRefresh, onNotify }: Props) {
           </div>
         </form>
       </Modal>
+
+      <Modal
+        title={batchModal === "deploy" ? `Deploy to ${selectedIDs.length} Selected Hosts` : `Move ${selectedIDs.length} Selected Hosts`}
+        open={!!batchModal}
+        onClose={() => setBatchModal(null)}
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              if (batchModal === "deploy") {
+                const res = await api.batchHosts({
+                  action: "deploy",
+                  host_ids: selectedIDs,
+                  image_id: Number(batchImageID),
+                  wake: batchWake,
+                });
+                onNotify(`Queued deploy for ${res.affected} hosts`);
+              } else {
+                const res = await api.batchHosts({
+                  action: "move_room",
+                  host_ids: selectedIDs,
+                  room_id: batchRoomID ? Number(batchRoomID) : null,
+                });
+                onNotify(`Moved ${res.affected} hosts`);
+              }
+              setBatchModal(null);
+              setSelectedIDs([]);
+              onRefresh();
+            } catch (err) {
+              onNotify(err instanceof Error ? err.message : "Batch action failed", "error");
+            }
+          }}
+          className="space-y-3"
+        >
+          {batchModal === "deploy" ? (
+            <>
+              <div>
+                <label className="block text-xs font-medium mb-1">Image</label>
+                <select required value={batchImageID} onChange={(e) => setBatchImageID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
+                  {images.map((i) => (
+                    <option key={i.id} value={i.id}>{i.name}</option>
+                  ))}
+                </select>
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={batchWake} onChange={(e) => setBatchWake(e.target.checked)} />
+                Wake selected hosts via WoL
+              </label>
+            </>
+          ) : (
+            <div>
+              <label className="block text-xs font-medium mb-1">Destination Room</label>
+              <select value={batchRoomID} onChange={(e) => setBatchRoomID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
+                <option value="">Unassigned</option>
+                {rooms.map((r) => (
+                  <option key={r.id} value={r.id}>{r.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setBatchModal(null)} className="px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer">Cancel</button>
+            <button type="submit" className="px-4 py-1.5 text-sm rounded-lg bg-indigo-600 text-white font-medium cursor-pointer">Run</button>
+          </div>
+        </form>
+      </Modal>
+
+      <ConfirmModal
+        open={!!confirmState}
+        title={confirmState?.title ?? ""}
+        message={confirmState?.message ?? ""}
+        onCancel={() => setConfirmState(null)}
+        onConfirm={async () => {
+          if (!confirmState) return;
+          try {
+            await confirmState.onConfirm();
+          } catch (err) {
+            onNotify(err instanceof Error ? err.message : "Action failed", "error");
+          } finally {
+            setConfirmState(null);
+          }
+        }}
+      />
     </div>
   );
 }

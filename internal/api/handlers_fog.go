@@ -45,6 +45,7 @@ func (s *Server) handleUpdatePXESettings(w http.ResponseWriter, r *http.Request)
 		"pxe_default_item":     pxe.DefaultItem,
 		"pxe_theme":            pxe.Theme,
 		"pxe_deploy_pin":       pxe.DeployPIN,
+		"pxe_kernel_args":      pxe.KernelArgs,
 		"pxe_show_quick_image": strconv.FormatBool(pxe.ShowQuickImage),
 		"pxe_show_capture":     strconv.FormatBool(pxe.ShowCapture),
 		"pxe_show_multicast":   strconv.FormatBool(pxe.ShowMulticast),
@@ -471,4 +472,126 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	}
 	s.store.AddAuditLog(currentUsername(r), "user_delete", fmt.Sprintf("id:%d", id), "", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleClearCompletedTasks(w http.ResponseWriter, r *http.Request) {
+	if err := s.store.ClearCompletedTasks(); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.store.AddAuditLog(currentUsername(r), "tasks_clear_completed", "tasks", "", r.RemoteAddr)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleGetHostSnapins(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid host id")
+		return
+	}
+	ids, err := s.store.GetHostSnapinIDs(id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string][]int64{"snapin_ids": ids})
+}
+
+func (s *Server) handleSetHostSnapins(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r, "id")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid host id")
+		return
+	}
+	var req struct {
+		SnapinIDs []int64 `json:"snapin_ids"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	if err := s.store.SetHostSnapinIDs(id, req.SnapinIDs); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleBatchHosts(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Action  string  `json:"action"`
+		HostIDs []int64 `json:"host_ids"`
+		RoomID  *int64  `json:"room_id"`
+		ImageID int64   `json:"image_id"`
+		Wake    bool    `json:"wake"`
+	}
+	if err := decodeJSON(r, &req); err != nil || len(req.HostIDs) == 0 {
+		writeError(w, http.StatusBadRequest, "action and host_ids required")
+		return
+	}
+
+	affected := 0
+	switch req.Action {
+	case "wol":
+		for _, hid := range req.HostIDs {
+			h, err := s.store.GetHost(hid)
+			if err != nil {
+				continue
+			}
+			bcast := "255.255.255.255"
+			if h.RoomID != nil {
+				if rm, err := s.store.GetRoom(*h.RoomID); err == nil && rm.BroadcastIP != "" {
+					bcast = rm.BroadcastIP
+				}
+			}
+			if wol.Send(h.PrimaryMAC, bcast) == nil {
+				affected++
+			}
+		}
+	case "deploy":
+		if req.ImageID == 0 {
+			writeError(w, http.StatusBadRequest, "image_id required")
+			return
+		}
+		for _, hid := range req.HostIDs {
+			h, err := s.store.GetHost(hid)
+			if err != nil {
+				continue
+			}
+			if existing, err := s.store.GetPendingTaskForHost(h.ID); err == nil && existing != nil {
+				_ = s.store.CancelTask(existing.ID)
+			}
+			if t, err := s.store.CreateTask("deploy", h.ID, h.RoomID, req.ImageID, nil); err == nil {
+				affected++
+				s.hub.Broadcast("task_update", t)
+				if req.Wake {
+					bcast := "255.255.255.255"
+					if h.RoomID != nil {
+						if rm, err := s.store.GetRoom(*h.RoomID); err == nil && rm.BroadcastIP != "" {
+							bcast = rm.BroadcastIP
+						}
+					}
+					_ = wol.Send(h.PrimaryMAC, bcast)
+				}
+			}
+		}
+	case "move_room":
+		if err := s.store.MoveHostsToRoom(req.HostIDs, req.RoomID); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		affected = len(req.HostIDs)
+	case "delete":
+		for _, hid := range req.HostIDs {
+			if s.store.DeleteHost(hid) == nil {
+				affected++
+			}
+		}
+	default:
+		writeError(w, http.StatusBadRequest, "unsupported batch action")
+		return
+	}
+
+	s.store.AddAuditLog(currentUsername(r), "hosts_batch_"+req.Action, fmt.Sprintf("%d hosts", affected), "", r.RemoteAddr)
+	writeJSON(w, http.StatusOK, map[string]int{"affected": affected})
 }

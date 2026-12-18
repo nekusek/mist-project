@@ -1,18 +1,22 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   CalendarClock,
+  CheckCircle2,
   Cloud,
   Disc,
+  Info,
   LayoutDashboard,
   LogOut,
   Monitor,
   MonitorPlay,
   Moon,
+  RefreshCw,
   ScrollText,
   Search,
   Server,
   Settings as SettingsIcon,
+  ShieldAlert,
   Sun,
   Terminal,
 } from "lucide-react";
@@ -39,6 +43,7 @@ import type {
   MulticastDefaults,
   MulticastSession,
   NetInterfaceInfo,
+  NotifyKind,
   Room,
   ScheduledTask,
   Snapin,
@@ -52,6 +57,7 @@ export function App() {
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [tab, setTab] = useState<Tab>("dashboard");
   const [globalQuery, setGlobalQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [dark, setDark] = useState(() => {
     const saved = localStorage.getItem("mist_theme");
     if (saved) return saved === "dark";
@@ -70,17 +76,30 @@ export function App() {
   const [bandwidth, setBandwidth] = useState<BandwidthPoint[]>([]);
   const [interfaces, setInterfaces] = useState<NetInterfaceInfo[]>([]);
   const [mcastDefaults, setMcastDefaults] = useState<MulticastDefaults | null>(null);
-  const [toast, setToast] = useState("");
+  const [toast, setToast] = useState<{ msg: string; kind: NotifyKind } | null>(null);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
     localStorage.setItem("mist_theme", dark ? "dark" : "light");
   }, [dark]);
 
-  const notify = (msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => setToast((cur) => (cur === msg ? "" : cur)), 4000);
-  };
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const notify = useCallback((msg: string, kind: NotifyKind = "success") => {
+    setToast({ msg, kind });
+    window.setTimeout(() => {
+      setToast((cur) => (cur?.msg === msg ? null : cur));
+    }, 4500);
+  }, []);
 
   const loadAuth = useCallback(async () => {
     const me = await api.authMe();
@@ -88,42 +107,49 @@ export function App() {
   }, []);
 
   const refreshAll = useCallback(async () => {
-    const [d, rm, hs, im, tk, mc, sn, sc, au, bw, ifaces, st] = await Promise.all([
-      api.dashboard(),
-      api.listRooms(),
-      api.listHosts(),
-      api.listImages(),
-      api.listTasks(),
-      api.listMulticast(),
-      api.listSnapins(),
-      api.listSchedules(),
-      api.listAuditLogs(),
-      api.bandwidth(),
-      api.interfaces(),
-      api.settings(),
-    ]);
-    setDashboard(d);
-    setRooms(rm ?? []);
-    setHosts(hs ?? []);
-    setImages(im ?? []);
-    setTasks(tk ?? []);
-    setMulticasts(mc ?? []);
-    setSnapins(sn ?? []);
-    setSchedules(sc ?? []);
-    setAuditLogs(au ?? []);
-    setBandwidth(bw ?? []);
-    setInterfaces(ifaces ?? []);
-    setMcastDefaults(st.multicast_defaults);
-  }, []);
+    try {
+      const [d, rm, hs, im, tk, mc, sn, sc, au, bw, ifaces, st] = await Promise.all([
+        api.dashboard(),
+        api.listRooms(),
+        api.listHosts(),
+        api.listImages(),
+        api.listTasks(),
+        api.listMulticast(),
+        api.listSnapins(),
+        api.listSchedules(),
+        api.listAuditLogs(),
+        api.bandwidth(),
+        api.interfaces(),
+        api.settings(),
+      ]);
+      setDashboard(d);
+      setRooms(rm ?? []);
+      setHosts(hs ?? []);
+      setImages(im ?? []);
+      setTasks(tk ?? []);
+      setMulticasts(mc ?? []);
+      setSnapins(sn ?? []);
+      setSchedules(sc ?? []);
+      setAuditLogs(au ?? []);
+      setBandwidth(bw ?? []);
+      setInterfaces(ifaces ?? []);
+      setMcastDefaults(st.multicast_defaults);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Failed to refresh data", "error");
+    }
+  }, [notify]);
 
   useEffect(() => {
     void loadAuth();
   }, [loadAuth]);
 
   useEffect(() => {
-    if (auth?.authenticated) {
+    if (!auth?.authenticated) return;
+    void refreshAll();
+    const timer = window.setInterval(() => {
       void refreshAll();
-    }
+    }, 15000);
+    return () => window.clearInterval(timer);
   }, [auth?.authenticated, refreshAll]);
 
   const handleWSEvent = useCallback((ev: WSEvent) => {
@@ -287,11 +313,15 @@ export function App() {
           <div className="relative w-full max-w-md">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
+              ref={searchInputRef}
               value={globalQuery}
               onChange={(e) => setGlobalQuery(e.target.value)}
               placeholder="Jump to host, MAC, room, or image..."
-              className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 pl-9 pr-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 pl-9 pr-14 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
+            <span className="hidden sm:inline-block absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-mono text-slate-400 border border-slate-300 dark:border-slate-700 rounded px-1">
+              Ctrl K
+            </span>
             {quickMatches.length > 0 && (
               <div className="absolute left-0 right-0 mt-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl py-1 z-50">
                 {quickMatches.map((m, idx) => (
@@ -307,7 +337,14 @@ export function App() {
             )}
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              onClick={() => void refreshAll()}
+              className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              title="Refresh all data"
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-800 px-2.5 py-1 text-[11px] font-medium">
               <span className={`h-2 w-2 rounded-full ${wsConnected ? "bg-emerald-500" : "bg-amber-500"}`} />
               {wsConnected ? "Live Stream" : "Reconnecting"}
@@ -324,8 +361,23 @@ export function App() {
 
         <main className="flex-1 p-5 md:p-8 max-w-[1440px] w-full mx-auto">
           {toast && (
-            <div className="mb-5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-4 py-2.5 text-sm text-indigo-700 dark:text-indigo-300">
-              {toast}
+            <div
+              className={`fixed bottom-5 right-5 z-50 flex items-center gap-2.5 rounded-xl border px-4 py-3 text-sm shadow-2xl backdrop-blur-md ${
+                toast.kind === "error"
+                  ? "border-rose-500/40 bg-rose-950/90 text-rose-200"
+                  : toast.kind === "info"
+                    ? "border-sky-500/40 bg-sky-950/90 text-sky-200"
+                    : "border-emerald-500/40 bg-emerald-950/90 text-emerald-200"
+              }`}
+            >
+              {toast.kind === "error" ? (
+                <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
+              ) : toast.kind === "info" ? (
+                <Info className="w-4 h-4 text-sky-400 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              )}
+              <span>{toast.msg}</span>
             </div>
           )}
 
@@ -351,7 +403,15 @@ export function App() {
             />
           )}
           {tab === "hosts" && (
-            <Hosts hosts={hosts} rooms={rooms} images={images} onRefresh={refreshAll} onNotify={notify} />
+            <Hosts
+              hosts={hosts}
+              rooms={rooms}
+              images={images}
+              snapins={snapins}
+              tasks={tasks}
+              onRefresh={refreshAll}
+              onNotify={notify}
+            />
           )}
           {tab === "images" && <Images images={images} onRefresh={refreshAll} onNotify={notify} />}
           {tab === "snapins" && <Snapins snapins={snapins} onRefresh={refreshAll} onNotify={notify} />}

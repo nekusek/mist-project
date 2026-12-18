@@ -56,6 +56,15 @@ func RenderBackgroundPNG(theme string) ([]byte, error) {
 		}
 	}
 
+	drawCircle(img, 32, 28, 12, accentCol)
+	drawCircle(img, 46, 26, 14, accentCol)
+	drawCircle(img, 60, 29, 11, accentCol)
+	for y := 28; y <= 40; y++ {
+		for x := 24; x <= 68; x++ {
+			img.SetRGBA(x, y, accentCol)
+		}
+	}
+
 	drawBoxBorder(img, 56, 84, w-56, h-56, accentCol)
 
 	var buf bytes.Buffer
@@ -74,5 +83,16 @@ func drawBoxBorder(img *image.RGBA, x0, y0, x1, y1 int, col color.RGBA) {
 	for y := y0; y <= y1; y++ {
 		img.SetRGBA(x0, y, dim)
 		img.SetRGBA(x1, y, dim)
+	}
+}
+
+func drawCircle(img *image.RGBA, cx, cy, r int, col color.RGBA) {
+	r2 := r * r
+	for dy := -r; dy <= r; dy++ {
+		for dx := -r; dx <= r; dx++ {
+			if dx*dx+dy*dy <= r2 {
+				img.SetRGBA(cx+dx, cy+dy, col)
+			}
+		}
 	}
 }

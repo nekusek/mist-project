@@ -41,6 +41,7 @@ func (s *Store) GetPXESettings() models.PXESettings {
 		DefaultItem:    s.GetSetting("pxe_default_item", "local"),
 		Theme:          s.GetSetting("pxe_theme", "midnight"),
 		DeployPIN:      s.GetSetting("pxe_deploy_pin", ""),
+		KernelArgs:     s.GetSetting("pxe_kernel_args", ""),
 		ShowQuickImage: s.GetSetting("pxe_show_quick_image", "true") == "true",
 		ShowCapture:    s.GetSetting("pxe_show_capture", "true") == "true",
 		ShowMulticast:  s.GetSetting("pxe_show_multicast", "true") == "true",
@@ -246,6 +247,49 @@ func (s *Store) ClearPendingTasksForRoom(roomID int64) error {
 		WHERE room_id = ? AND status IN ('pending', 'active')
 	`, roomID)
 	return err
+}
+
+func (s *Store) ClearCompletedTasks() error {
+	_, err := s.db.Exec(`DELETE FROM tasks WHERE status IN ('completed', 'failed', 'cancelled')`)
+	return err
+}
+
+func (s *Store) GetHostSnapinIDs(hostID int64) ([]int64, error) {
+	rows, err := s.db.Query(`SELECT snapin_id FROM host_snapins WHERE host_id = ? ORDER BY snapin_id`, hostID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+func (s *Store) SetHostSnapinIDs(hostID int64, snapinIDs []int64) error {
+	if _, err := s.db.Exec(`DELETE FROM host_snapins WHERE host_id = ?`, hostID); err != nil {
+		return err
+	}
+	for _, sid := range snapinIDs {
+		if _, err := s.db.Exec(`INSERT OR IGNORE INTO host_snapins (host_id, snapin_id) VALUES (?, ?)`, hostID, sid); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) MoveHostsToRoom(hostIDs []int64, roomID *int64) error {
+	for _, hid := range hostIDs {
+		if _, err := s.db.Exec(`UPDATE hosts SET room_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, roomID, hid); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Store) ListActiveMulticastSessions() ([]models.MulticastSession, error) {

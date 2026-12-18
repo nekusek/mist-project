@@ -105,10 +105,13 @@ func (s *Server) Router() http.Handler {
 
 			priv.Get("/hosts", s.handleListHosts)
 			priv.Post("/hosts", s.handleCreateHost)
+			priv.Post("/hosts/batch", s.handleBatchHosts)
 			priv.Get("/hosts/export", s.handleExportHostsCSV)
 			priv.Post("/hosts/import", s.handleImportHostsCSV)
 			priv.Put("/hosts/{id}", s.handleUpdateHost)
 			priv.Delete("/hosts/{id}", s.handleDeleteHost)
+			priv.Get("/hosts/{id}/snapins", s.handleGetHostSnapins)
+			priv.Put("/hosts/{id}/snapins", s.handleSetHostSnapins)
 			priv.Post("/hosts/{id}/wol", s.handleHostWOL)
 			priv.Post("/hosts/{id}/deploy", s.handleHostTask("deploy"))
 			priv.Post("/hosts/{id}/capture", s.handleHostTask("capture"))
@@ -119,6 +122,7 @@ func (s *Server) Router() http.Handler {
 			priv.Delete("/images/{id}", s.handleDeleteImage)
 
 			priv.Get("/tasks", s.handleListTasks)
+			priv.Post("/tasks/clear-completed", s.handleClearCompletedTasks)
 			priv.Post("/tasks/{id}/cancel", s.handleCancelTask)
 
 			priv.Get("/multicast", s.handleListMulticast)

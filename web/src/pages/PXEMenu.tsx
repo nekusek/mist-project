@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { Code2, Image as ImageIcon, MonitorPlay, Save, Trash2, Upload } from "lucide-react";
 import { api } from "../api/client";
-import type { PXESettings } from "../types";
+import type { NotifyFn, PXESettings } from "../types";
 
 interface Props {
-  onNotify: (msg: string) => void;
+  onNotify: NotifyFn;
 }
 
 export function PXEMenu({ onNotify }: Props) {
@@ -14,6 +14,7 @@ export function PXEMenu({ onNotify }: Props) {
     default_item: "local",
     theme: "midnight",
     deploy_pin: "",
+    kernel_args: "",
     show_quick_image: true,
     show_capture: true,
     show_multicast: true,
@@ -37,27 +38,35 @@ export function PXEMenu({ onNotify }: Props) {
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    await api.updatePXESettings(pxe);
-    const prev = await api.pxePreview();
-    setPreview(prev.script);
-    setBgVersion((v) => v + 1);
-    onNotify("PXE Boot Menu configuration saved");
+    try {
+      await api.updatePXESettings(pxe);
+      const prev = await api.pxePreview();
+      setPreview(prev.script);
+      setBgVersion((v) => v + 1);
+      onNotify("PXE Boot Menu configuration saved");
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Failed to save PXE settings", "error");
+    }
   };
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    await api.uploadPXEBG(file);
-    setCustomBG(true);
-    setBgVersion((v) => v + 1);
-    onNotify("Custom PXE PNG background uploaded");
+    try {
+      await api.uploadPXEBG(file);
+      setCustomBG(true);
+      setBgVersion((v) => v + 1);
+      onNotify("Custom PXE PNG background uploaded");
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "PNG upload failed", "error");
+    }
   };
 
   return (
     <div className="space-y-6">
       <div>
         <h2 className="text-xl font-bold tracking-tight">PXE Boot Menu Studio</h2>
-        <p className="text-xs text-slate-500">Customize the iPXE workstation boot menu, PIN security, visual splash screen, and preview the generated script.</p>
+        <p className="text-xs text-slate-500">Customize the iPXE workstation boot menu, PIN security, kernel parameters, visual splash screen, and live `#!ipxe` preview.</p>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
@@ -109,14 +118,25 @@ export function PXEMenu({ onNotify }: Props) {
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-medium mb-1">Deploy / Capture PIN Lock (leave blank to disable)</label>
-            <input
-              value={pxe.deploy_pin}
-              onChange={(e) => setPXE({ ...pxe, deploy_pin: e.target.value })}
-              placeholder="e.g. 2468"
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
-            />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium mb-1">Deploy / Capture PIN Lock</label>
+              <input
+                value={pxe.deploy_pin}
+                onChange={(e) => setPXE({ ...pxe, deploy_pin: e.target.value })}
+                placeholder="Blank = unlocked"
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium mb-1">Extra Kernel Args</label>
+              <input
+                value={pxe.kernel_args}
+                onChange={(e) => setPXE({ ...pxe, kernel_args: e.target.value })}
+                placeholder="e.g. mist_debug=1"
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2 text-xs pt-1">
