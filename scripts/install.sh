@@ -12,9 +12,7 @@ if [ "$(id -u)" -ne 0 ]; then
     exit 1
 fi
 
-if [ ! -t 0 ] && [ -r /dev/tty ]; then
-    exec </dev/tty
-fi
+echo "Initializing Mist Project Installer..."
 
 detect_arch() {
     case "$(uname -m)" in
@@ -131,19 +129,19 @@ ui_input() {
     _secret="${3:-false}"
     if [ -n "${GUM_BIN}" ]; then
         if [ "${_secret}" = "true" ]; then
-            "${GUM_BIN}" input --password --prompt "${_prompt}: " --placeholder "${_default_val}"
+            "${GUM_BIN}" input --password --prompt "${_prompt}: " --placeholder "${_default_val}" </dev/tty
         else
-            "${GUM_BIN}" input --prompt "${_prompt}: " --value "${_default_val}"
+            "${GUM_BIN}" input --prompt "${_prompt}: " --value "${_default_val}" </dev/tty
         fi
     else
         printf "%s [%s]: " "${_prompt}" "${_default_val}" >&2
         if [ "${_secret}" = "true" ]; then
-            stty -echo 2>/dev/null || true
-            read -r _ans
-            stty echo 2>/dev/null || true
+            stty -echo </dev/tty 2>/dev/null || true
+            read -r _ans </dev/tty
+            stty echo </dev/tty 2>/dev/null || true
             printf "\n" >&2
         else
-            read -r _ans
+            read -r _ans </dev/tty
         fi
         [ -n "${_ans}" ] && echo "${_ans}" || echo "${_default_val}"
     fi
@@ -153,7 +151,7 @@ ui_choose() {
     _choose_prompt="$1"
     shift
     if [ -n "${GUM_BIN}" ]; then
-        "${GUM_BIN}" choose --header "${_choose_prompt}" "$@"
+        "${GUM_BIN}" choose --header "${_choose_prompt}" "$@" </dev/tty
     else
         echo "${_choose_prompt}" >&2
         _idx_i=1
@@ -162,7 +160,7 @@ ui_choose() {
             _idx_i=$((_idx_i + 1))
         done
         printf "Choice [1]: " >&2
-        read -r _choice_idx
+        read -r _choice_idx </dev/tty
         [ -z "${_choice_idx}" ] && _choice_idx=1
         _idx_i=1
         for _opt in "$@"; do
@@ -179,10 +177,10 @@ ui_choose() {
 ui_confirm() {
     _confirm_prompt="$1"
     if [ -n "${GUM_BIN}" ]; then
-        "${GUM_BIN}" confirm "${_confirm_prompt}"
+        "${GUM_BIN}" confirm "${_confirm_prompt}" </dev/tty
     else
         printf "%s [y/N]: " "${_confirm_prompt}" >&2
-        read -r _yn
+        read -r _yn </dev/tty
         case "${_yn}" in
             [yY]*) return 0 ;;
             *) return 1 ;;
