@@ -62,6 +62,10 @@ detect_init() {
 ARCH="$(detect_arch)"
 DISTRO="$(detect_distro)"
 INIT_SYS="$(detect_init)"
+CURL_IP_FLAG=""
+if ! curl -6fsS --max-time 3 -o /dev/null https://github.com 2>/dev/null; then
+    CURL_IP_FLAG="-4"
+fi
 
 install_base_packages() {
     echo "Installing system packages for ${DISTRO}..."
@@ -99,7 +103,7 @@ setup_gum() {
     _gum_arch="x86_64"
     [ "${ARCH}" = "arm64" ] && _gum_arch="arm64"
     _gum_url="https://github.com/charmbracelet/gum/releases/download/v${GUM_VERSION}/gum_${GUM_VERSION}_Linux_${_gum_arch}.tar.gz"
-    if curl -fsSL --retry 2 -o "${TMP_DIR}/gum.tar.gz" "${_gum_url}" 2>/dev/null; then
+    if curl ${CURL_IP_FLAG} -fsSL --connect-timeout 10 --retry 2 -o "${TMP_DIR}/gum.tar.gz" "${_gum_url}" 2>/dev/null; then
         tar -xzf "${TMP_DIR}/gum.tar.gz" -C "${TMP_DIR}"
         _gum_found="$(find "${TMP_DIR}" -name gum -type f | head -n1)"
         if [ -n "${_gum_found}" ]; then
@@ -238,10 +242,7 @@ download_file() {
     _dl_out="$2"
     _dl_label="$3"
     echo "-> Downloading ${_dl_label}..."
-    if ! curl -fL --progress-bar --connect-timeout 15 --speed-time 15 --speed-limit 1024 --retry 1 -o "${_dl_out}" "${_dl_url}"; then
-        echo "   Retrying ${_dl_label} over IPv4..."
-        curl -4 -fL --progress-bar --connect-timeout 15 --speed-time 15 --speed-limit 1024 --retry 2 -o "${_dl_out}" "${_dl_url}"
-    fi
+    curl ${CURL_IP_FLAG} -fL --progress-bar --connect-timeout 15 --speed-time 15 --speed-limit 1024 --retry 2 -o "${_dl_out}" "${_dl_url}"
 }
 
 echo ""
