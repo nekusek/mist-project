@@ -58,6 +58,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   checkUpdates: () => request<ReleaseInfo>("/api/v1/updates/check"),
+  updateProgress: () => request<{stage:string}>("/api/v1/updates/progress"),
   applyUpdate: () => request<ReleaseInfo>("/api/v1/updates/apply", { method: "POST" }),
 
   pxeSettings: () => request<{ pxe: PXESettings; custom_background: boolean }>("/api/v1/pxe/settings"),

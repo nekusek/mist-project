@@ -1,6 +1,7 @@
 package sysinit
 
 import (
+	"errors"
 	"net"
 	"os"
 	"os/exec"
@@ -44,11 +45,11 @@ func IsServiceActive(name string) bool {
 func RestartService(name string) error {
 	switch DetectInit() {
 	case InitSystemd:
-		return exec.Command("systemctl", "restart", name).Start()
+		return exec.Command("systemctl", "--no-block", "restart", name).Run()
 	case InitOpenRC:
 		return exec.Command("rc-service", name, "restart").Start()
 	default:
-		return nil
+		return errors.New("no supported service manager")
 	}
 }
 

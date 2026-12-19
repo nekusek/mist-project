@@ -223,7 +223,10 @@ func (s *Server) handleCheckUpdates(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleApplyUpdate(w http.ResponseWriter, r *http.Request) {
-	info, err := s.updater.Apply()
+	s.cfgMu.RLock()
+	cfg := *s.cfg
+	s.cfgMu.RUnlock()
+	info, err := s.updater.Apply(&cfg, s.store)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

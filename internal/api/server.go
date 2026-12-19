@@ -100,6 +100,9 @@ func (s *Server) Router() http.Handler {
 			priv.Get("/settings", s.handleGetSettings)
 			priv.Put("/settings", s.handleUpdateSettings)
 			priv.Get("/updates/check", s.handleCheckUpdates)
+			priv.Get("/updates/progress", func(w http.ResponseWriter, r *http.Request) {
+				writeJSON(w, 200, map[string]string{"stage": s.updater.Progress()})
+			})
 			priv.Post("/updates/apply", s.handleApplyUpdate)
 
 			priv.Get("/pxe/settings", s.handleGetPXESettings)

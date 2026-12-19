@@ -22,6 +22,12 @@ export function Settings({ interfaces, onNotify }: Props) {
   const [release, setRelease] = useState<ReleaseInfo | null>(null);
   const [checking, setChecking] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [stage,setStage]=useState("");
+  useEffect(()=>{
+    if(!applying)return;
+    const id=window.setInterval(()=>{api.updateProgress().then(v=>setStage(v.stage)).catch(()=>setStage("Waiting for service"))},1000);
+    return ()=>window.clearInterval(id);
+  },[applying]);
   const [confirmUpdate, setConfirmUpdate] = useState(false);
 
   const [users, setUsers] = useState<User[]>([]);
@@ -81,11 +87,12 @@ export function Settings({ interfaces, onNotify }: Props) {
 
   const applyUpdate = async () => {
     setConfirmUpdate(false);
+    setStage("Checking release");
     setApplying(true);
     try {
       const info = await api.applyUpdate();
       setRelease(info);
-      onNotify(`Updated to ${info.latest_version}. Server restarting...`, "info");
+      onNotify(`Installed ${info.latest_version}. Restart requested. Check the version after reconnecting.`, "info");
     } catch (err) {
       onNotify(err instanceof Error ? err.message : "Update failed", "error");
     } finally {
@@ -226,7 +233,7 @@ export function Settings({ interfaces, onNotify }: Props) {
                     className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white py-2 text-sm font-medium cursor-pointer"
                   >
                     <Sparkles className="w-4 h-4" />
-                    {applying ? "Installing & Restarting..." : `Update to ${release.latest_version}`}
+                    {applying ? stage : `Update to ${release.latest_version}`}
                   </button>
                 ) : (
                   <p className="text-emerald-600 dark:text-emerald-400">{release.current_version==="dev"?"Development build. Automatic installation is disabled.":"No newer release available."}</p>

@@ -35,6 +35,24 @@ func main() {
 	}
 
 	switch sub {
+	case "preflight":
+		if flag.NArg() != 2 {
+			log.Fatal("Provide a disposable database copy")
+		}
+		cfg, err := config.Load(*configPath)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err = cfg.Validate(); err != nil {
+			log.Fatal(err)
+		}
+		store, err := db.Open(flag.Arg(1))
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err = store.Close(); err != nil {
+			log.Fatal(err)
+		}
 	case "network":
 		cfg, err := config.Load(*configPath)
 		if err != nil {
@@ -98,6 +116,9 @@ func runServer(configPath string) {
 	if err := store.FailAbandoned(true); err != nil {
 		log.Fatal(err)
 	}
+	if err = store.FinishUpdate(Version); err != nil {
+		log.Fatal(err)
+	}
 	hub := ws.NewHub()
 	mcast := multicast.NewManager(store, st, hub, cfg.McastBasePort)
 	mcast.DefaultInterface = cfg.McastIface
@@ -153,11 +174,16 @@ func runCLIUpdate(configPath string) {
 		return
 	}
 	fmt.Printf("Updating %s -> %s...\n", info.CurrentVersion, info.LatestVersion)
-	res, err := upd.Apply()
+	store, err := db.Open(cfg.DBPath)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer store.Close()
+	res, err := upd.Apply(cfg, store)
 	if err != nil {
 		log.Fatalf("update failed: %v", err)
 	}
-	fmt.Printf("Updated to %s successfully\n", res.LatestVersion)
+	fmt.Printf("Installed %s, restart requested. Verify /api/v1/health\n", res.LatestVersion)
 }
 
 func runResetPassword(configPath string, args []string) {
