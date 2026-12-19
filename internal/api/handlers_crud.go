@@ -668,7 +668,7 @@ func (s *Server) setPublicURL(v string) error {
 	if err := cfg.WriteChain(); err != nil {
 		return err
 	}
-	if err := cfg.Save(); err != nil {
+	if err := cfg.Save(true); err != nil {
 		_ = s.cfg.WriteChain()
 		return err
 	}

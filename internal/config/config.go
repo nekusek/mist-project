@@ -25,6 +25,10 @@ type Config struct {
 	McastIface    string `json:"mcast_interface"`
 	McastBasePort int    `json:"mcast_base_port"`
 	GitHubRepo    string `json:"github_repo"`
+	PXEIface      string `json:"pxe_interface,omitempty"`
+	PXEMode       string `json:"pxe_mode,omitempty"`
+	DHCPStart     string `json:"dhcp_start,omitempty"`
+	DHCPEnd       string `json:"dhcp_end,omitempty"`
 	TLSCert       string `json:"tls_cert,omitempty"`
 	TLSKey        string `json:"tls_key,omitempty"`
 	ConfigFile    string `json:"-"`
@@ -46,6 +50,7 @@ func Default() *Config {
 
 func Load(configPath string) (*Config, error) {
 	cfg := Default()
+	cfg.ImagesDir, cfg.TFTPDir, cfg.DBPath = "", "", ""
 	cfg.ConfigFile = configPath
 
 	if configPath != "" {
@@ -58,6 +63,9 @@ func Load(configPath string) (*Config, error) {
 		}
 	}
 
+	if cfg.DataDir == "" {
+		return nil, errors.New("data_dir required")
+	}
 	applyEnv(cfg)
 
 	if cfg.ImagesDir == "" {
@@ -79,18 +87,43 @@ func Load(configPath string) (*Config, error) {
 	return cfg, nil
 }
 
-func (c *Config) Save() error {
+func (c *Config) Save(writeOrigin bool) error {
 	if c.ConfigFile == "" {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(c.ConfigFile), 0o750); err != nil {
+	path := c.ConfigFile
+	raw, err := os.ReadFile(path)
+	values := map[string]json.RawMessage{}
+	if err == nil {
+		if err = json.Unmarshal(raw, &values); err != nil || values == nil {
+			return errors.New("invalid config")
+		}
+	} else if !os.IsNotExist(err) {
 		return err
 	}
-	data, err := json.MarshalIndent(c, "", "  ")
+	if err = os.MkdirAll(filepath.Dir(path), 0750); err != nil {
+		return err
+	}
+	changed := false
+	for key, value := range map[string]string{"jwt_secret": c.JWTSecret, "agent_token": c.AgentToken, "public_url": c.PublicURL} {
+		if os.Getenv("MIST_"+strings.ToUpper(key)) != "" {
+			continue
+		}
+		var old string
+		_ = json.Unmarshal(values[key], &old)
+		if old == "" || (key == "public_url" && writeOrigin && old != value) {
+			values[key], _ = json.Marshal(value)
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	data, err := json.MarshalIndent(values, "", "  ")
 	if err != nil {
 		return err
 	}
-	return replace(c.ConfigFile, data, 0600)
+	return replace(path, data, 0600)
 }
 
 func applyEnv(cfg *Config) {

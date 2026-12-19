@@ -35,6 +35,19 @@ func main() {
 	}
 
 	switch sub {
+	case "network":
+		cfg, err := config.Load(*configPath)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err = cfg.Validate(); err != nil {
+			log.Fatal(err)
+		}
+		conf, err := cfg.DNSMasq()
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Print(conf)
 	case "version":
 		fmt.Println(Version)
 	case "update":
@@ -56,7 +69,7 @@ func runServer(configPath string) {
 	if err := cfg.Validate(); err != nil {
 		log.Fatal(err)
 	}
-	if err := cfg.Save(); err != nil {
+	if err := cfg.Save(false); err != nil {
 		log.Fatal(err)
 	}
 	store, err := db.Open(cfg.DBPath)

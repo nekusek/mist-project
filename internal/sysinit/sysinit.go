@@ -53,7 +53,7 @@ func RestartService(name string) error {
 }
 
 func CheckHostServices(tftpDir string, activeMulticast bool) []models.ServiceStatus {
-	dnsmasqUp := IsServiceActive("dnsmasq")
+	dnsmasqUp := IsServiceActive("mist-pxe") || IsServiceActive("dnsmasq")
 	tftpDetail := "TFTP dir ready"
 	if _, err := os.Stat(tftpDir + "/mist.ipxe"); err != nil {
 		tftpDetail = "mist.ipxe missing"

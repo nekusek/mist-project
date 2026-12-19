@@ -269,7 +269,7 @@ func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 	}
 
 	mac := db.NormalizeMAC(req.PrimaryMAC)
-	claims, _ := verifySession(s.cfg.AgentToken, r.Header.Get("X-Mist-Agent-Token"))
+	claims, _ := verifySession(s.cfg.JWTSecret+":pxe:"+s.cfg.AgentToken, r.Header.Get("X-Mist-Agent-Token"))
 	var host *models.Host
 	var err error
 	bootFound := false
@@ -293,6 +293,13 @@ func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 	if !bootFound {
 		writeError(w, 403, "BOOTIF not in inventory")
 		return
+	}
+	if host != nil {
+		known, e := s.store.FindHostByMAC(claims.Username)
+		if e != nil || known.ID != host.ID {
+			writeError(w, http.StatusConflict, "Link the new boot MAC to this workstation in the console first")
+			return
+		}
 	}
 	if host == nil {
 		name := strings.TrimSpace(req.Name)
@@ -589,16 +596,16 @@ func (s *Server) handleStreamDeployFile(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) grant(scope, mac string, id int64) string {
-	token, _ := signSession(s.cfg.AgentToken, sessionClaims{Username: mac, Role: scope, UserID: id, Exp: time.Now().Add(10 * time.Minute).Unix()})
+	token, _ := signSession(s.cfg.JWTSecret+":pxe:"+s.cfg.AgentToken, sessionClaims{Username: mac, Role: scope, UserID: id, Exp: time.Now().Add(10 * time.Minute).Unix()})
 	return token
 }
 func (s *Server) validAgentToken(r *http.Request) bool {
-	c, err := verifySession(s.cfg.AgentToken, r.Header.Get("X-Mist-Agent-Token"))
+	c, err := verifySession(s.cfg.JWTSecret+":pxe:"+s.cfg.AgentToken, r.Header.Get("X-Mist-Agent-Token"))
 	return err == nil && c.Role == "register" && c.Username != ""
 }
 func (s *Server) handleClaim(w http.ResponseWriter, r *http.Request) {
 	id, err := parseIDParam(r, "id")
-	c, e := verifySession(s.cfg.AgentToken, r.Header.Get("X-Mist-Task-Token"))
+	c, e := verifySession(s.cfg.JWTSecret+":pxe:"+s.cfg.AgentToken, r.Header.Get("X-Mist-Task-Token"))
 	if err != nil || e != nil || c.Role != "claim" || c.UserID != id {
 		writeError(w, 401, "Invalid or expired boot ticket")
 		return
