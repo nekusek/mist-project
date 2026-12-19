@@ -1,8 +1,10 @@
 package api
 
 import (
-	"fmt"
+	"crypto/subtle"
+	"github.com/mist-project/mist/internal/storage"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -61,7 +63,7 @@ func (s *Server) handleIPXEBoot(w http.ResponseWriter, r *http.Request) {
 
 	ctx := ipxe.BootContext{
 		ServerURL:  s.publicURLForRequest(r),
-		AgentToken: s.cfg.AgentToken,
+		AgentToken: s.grant("register", mac, 0),
 		MAC:        mac,
 		BootIF:     bootif,
 		Arch:       arch,
@@ -70,10 +72,12 @@ func (s *Server) handleIPXEBoot(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if mac != "" {
-		if host, err := s.store.FindHostByMAC(mac); err == nil {
+		if host, err := s.store.FindHostByMAC(mac); err == nil && host.Enabled {
 			ctx.Host = host
-			s.store.TouchHostSeen(host.ID, r.RemoteAddr)
-			if task, err := s.store.GetPendingTaskForHost(host.ID); err == nil {
+			ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+			s.store.TouchHostSeen(host.ID, ip)
+			if task, err := s.store.GetPendingTaskForHost(host.ID); err == nil && task.Status == "pending" {
+				task.Token = s.grant("claim", mac, task.ID)
 				ctx.Task = task
 				ctx.Image, _ = s.store.GetImage(task.ImageID)
 				if task.MulticastSessionID != nil {
@@ -101,7 +105,7 @@ func (s *Server) handleIPXEQuickCapture(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleIPXEQuickTask(w http.ResponseWriter, r *http.Request, taskType string) {
-	if r.URL.Query().Get("token") != s.cfg.AgentToken {
+	if !s.allowQuick(w, r, taskType) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -122,14 +126,10 @@ func (s *Server) handleIPXEQuickTask(w http.ResponseWriter, r *http.Request, tas
 		return
 	}
 
-	host, err := s.ensureHostByMAC(mac)
+	host, err := s.store.FindHostByMAC(mac)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
-	}
-
-	if existing, err := s.store.GetPendingTaskForHost(host.ID); err == nil && existing != nil {
-		_ = s.store.CancelTask(existing.ID)
 	}
 
 	task, err := s.store.CreateTask(taskType, host.ID, host.RoomID, img.ID, nil)
@@ -140,20 +140,20 @@ func (s *Server) handleIPXEQuickTask(w http.ResponseWriter, r *http.Request, tas
 	s.hub.Broadcast("task_update", task)
 	s.store.AddAuditLog("pxe-client", "pxe_"+taskType, host.Name, img.Name, r.RemoteAddr)
 
+	task.Token = s.grant("claim", mac, task.ID)
 	script := ipxe.RenderScript(ipxe.BootContext{
-		ServerURL:  s.publicURLForRequest(r),
-		AgentToken: s.cfg.AgentToken,
-		MAC:        mac,
-		Host:       host,
-		Task:       task,
-		Image:      img,
+		ServerURL: s.publicURLForRequest(r),
+		PXE:       s.store.GetPXESettings(),
+		MAC:       mac, Host: host,
+		Task:  task,
+		Image: img,
 	})
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = io.WriteString(w, script)
 }
 
 func (s *Server) handleIPXEJoinMulticast(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Query().Get("token") != s.cfg.AgentToken {
+	if !s.allowQuick(w, r, "multicast") {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -164,7 +164,7 @@ func (s *Server) handleIPXEJoinMulticast(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	ms, err := s.store.GetMulticastSession(sessionID)
-	if err != nil {
+	if err != nil || ms.Status != "waiting" || ms.CurrentPartition > 0 {
 		http.Error(w, "multicast session not found", http.StatusNotFound)
 		return
 	}
@@ -173,46 +173,41 @@ func (s *Server) handleIPXEJoinMulticast(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "image not found", http.StatusNotFound)
 		return
 	}
-	host, err := s.ensureHostByMAC(mac)
+	host, err := s.store.FindHostByMAC(mac)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-
-	if existing, err := s.store.GetPendingTaskForHost(host.ID); err == nil && existing != nil {
-		_ = s.store.CancelTask(existing.ID)
-	}
-	task, err := s.store.CreateTask("multicast_deploy", host.ID, host.RoomID, img.ID, &ms.ID)
+	task, err := s.mcast.Join(ms.ID, host)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	s.hub.Broadcast("task_update", task)
 
+	task.Token = s.grant("claim", mac, task.ID)
 	script := ipxe.RenderScript(ipxe.BootContext{
-		ServerURL:  s.publicURLForRequest(r),
-		AgentToken: s.cfg.AgentToken,
-		MAC:        mac,
-		Host:       host,
-		Task:       task,
-		Image:      img,
-		Mcast:      ms,
+		ServerURL: s.publicURLForRequest(r),
+		PXE:       s.store.GetPXESettings(),
+		MAC:       mac, Host: host,
+		Task:  task,
+		Image: img,
+		Mcast: ms,
 	})
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = io.WriteString(w, script)
 }
 
-func (s *Server) ensureHostByMAC(mac string) (*models.Host, error) {
-	host, err := s.store.FindHostByMAC(mac)
-	if err == nil {
-		return host, nil
+func (s *Server) allowQuick(w http.ResponseWriter, r *http.Request, action string) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, 2048)
+	p := s.store.GetPXESettings()
+	if (action == "deploy" && !p.ShowQuickImage) || (action == "capture" && !p.ShowCapture) || (action == "multicast" && !p.ShowMulticast) || p.DeployPIN == "" {
+		return false
 	}
-	return s.store.CreateHost(&models.Host{
-		Name:            "host-" + strings.ReplaceAll(mac, ":", ""),
-		PrimaryMAC:      mac,
-		Enabled:         true,
-		HostnameChanger: true,
-	})
+	if r.ParseForm() != nil {
+		return false
+	}
+	return VerifyPassword(p.DeployPIN, r.PostForm.Get("pin"))
 }
 
 func (s *Server) handleAgentRooms(w http.ResponseWriter, r *http.Request) {
@@ -248,6 +243,8 @@ func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
+		Board         string           `json:"board_model"`
+		Disks         []models.Disk    `json:"disks"`
 		PrimaryMAC    string           `json:"primary_mac"`
 		Name          string           `json:"name"`
 		RoomID        *int64           `json:"room_id"`
@@ -272,8 +269,32 @@ func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 	}
 
 	mac := db.NormalizeMAC(req.PrimaryMAC)
-	host, err := s.store.FindHostByMAC(mac)
-	if err != nil {
+	claims, _ := verifySession(s.cfg.AgentToken, r.Header.Get("X-Mist-Agent-Token"))
+	var host *models.Host
+	var err error
+	bootFound := false
+	for _, nic := range append(req.NICs, models.HostNIC{MACAddress: mac}) {
+		norm := db.NormalizeMAC(nic.MACAddress)
+		if norm == "" {
+			writeError(w, 400, "invalid MAC")
+			return
+		}
+		if norm == claims.Username {
+			bootFound = true
+		}
+		if found, e := s.store.FindHostByMAC(norm); e == nil {
+			if host != nil && host.ID != found.ID {
+				writeError(w, 409, "NICs belong to different hosts")
+				return
+			}
+			host = found
+		}
+	}
+	if !bootFound {
+		writeError(w, 403, "BOOTIF not in inventory")
+		return
+	}
+	if host == nil {
 		name := strings.TrimSpace(req.Name)
 		if name == "" {
 			name = "pc-" + strings.ReplaceAll(mac[9:], ":", "")
@@ -303,31 +324,22 @@ func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-	} else {
-		if req.Name != "" || req.RoomID != nil || req.ImageID != nil {
-			if req.Name != "" {
-				host.Name = strings.TrimSpace(req.Name)
-			}
-			if req.RoomID != nil {
-				host.RoomID = req.RoomID
-			}
-			if req.ImageID != nil {
-				host.ImageID = req.ImageID
-			}
-			if req.AssetTag != "" {
-				host.AssetTag = req.AssetTag
-			}
-			_, _ = s.store.UpdateHost(host.ID, host)
-		}
-		if err := s.store.UpdateHostInventory(
-			host.ID, req.IPAddress, req.Arch, req.BootMode,
-			req.Manufacturer, req.ProductName, req.SerialNumber, req.CPUModel,
-			req.RAMBytes, req.DiskModel, req.DiskSizeBytes, req.NICs,
-		); err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		host, _ = s.store.GetHost(host.ID)
+	} else if !host.Enabled {
+		writeError(w, 403, "Host disabled")
+		return
+	}
+	if err := s.store.UpdateHostInventory(
+		host.ID, req.IPAddress, req.Arch, req.BootMode,
+		req.Manufacturer, req.ProductName, req.SerialNumber, req.CPUModel,
+		req.RAMBytes, req.DiskModel, req.DiskSizeBytes, req.NICs, req.Board, req.Disks,
+	); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	host, err = s.store.GetHost(host.ID)
+	if err != nil {
+		writeError(w, 409, "Host changed")
+		return
 	}
 
 	s.hub.Broadcast("host_seen", host)
@@ -369,8 +381,9 @@ func (s *Server) handleAgentTaskProgress(w http.ResponseWriter, r *http.Request)
 	if req.Status == "" {
 		req.Status = "active"
 	}
-	if req.SpeedBps > 0 {
-		s.hub.RecordBandwidth(req.SpeedBps)
+	if (req.Status != "active" && req.Status != "failed" && req.Status != "completed") || req.ProgressPercent < 0 || req.ProgressPercent > 100 || req.BytesTransferred < 0 || req.BytesTotal < 0 || req.SpeedBps < 0 {
+		writeError(w, 400, "invalid progress")
+		return
 	}
 
 	if err := s.store.UpdateTaskProgress(
@@ -391,12 +404,17 @@ func (s *Server) handleAgentTaskProgress(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleStreamManifestGet(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.authorizeStream(r); !ok {
+	task, ok := s.authorizeStream(r)
+	if !ok {
 		writeError(w, http.StatusUnauthorized, "invalid stream token")
 		return
 	}
-	slug := chi.URLParam(r, "slug")
-	manifest, err := s.storage.LoadManifest(slug)
+	img, err := s.store.GetImage(task.ImageID)
+	if err != nil {
+		writeError(w, 404, "image not found")
+		return
+	}
+	manifest, err := s.storage.VerifiedManifest(r.Context(), img, false)
 	if err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
@@ -410,10 +428,15 @@ func (s *Server) handleStreamManifestPut(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusUnauthorized, "valid task token required")
 		return
 	}
-	slug := chi.URLParam(r, "slug")
+	slug := storage.CaptureDir(task.ImageID, task.ID)
 	var manifest models.ImageManifest
 	if err := decodeJSON(r, &manifest); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid manifest json")
+		return
+	}
+	manifest.Generation = task.ID
+	if err := s.storage.Validate(r.Context(), slug, &manifest, true, true); err != nil {
+		writeError(w, 400, err.Error())
 		return
 	}
 	if err := s.storage.SaveManifest(slug, &manifest); err != nil {
@@ -426,7 +449,10 @@ func (s *Server) handleStreamManifestPut(w http.ResponseWriter, r *http.Request)
 		sizeTotal += p.SizeBytes
 		compressedTotal += p.CompressedBytes
 	}
-	_ = s.store.UpdateImageManifest(task.ImageID, &manifest, sizeTotal, compressedTotal)
+	if err := s.store.UpdateImageManifest(task.ImageID, &manifest, sizeTotal, compressedTotal); err != nil {
+		writeError(w, 409, "Cannot publish capture")
+		return
+	}
 	writeJSON(w, http.StatusOK, manifest)
 }
 
@@ -436,26 +462,36 @@ func (s *Server) handleStreamCaptureFile(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusUnauthorized, "valid task token required")
 		return
 	}
-	slug := chi.URLParam(r, "slug")
+	slug := storage.CaptureDir(task.ImageID, task.ID)
 	filename := chi.URLParam(r, "filename")
-
+	if !storage.StreamName(filename) {
+		writeError(w, 400, "invalid upload name")
+		return
+	}
+	if filename == "partition_table.sfdisk" || filename == "mbr_backup.bin" {
+		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	}
 	started := time.Now()
 	lastReport := time.Now()
 
-	written, err := s.storage.SaveStreamFile(slug, filename, r.Body, func(bytesSoFar int64) {
+	written, err := s.storage.SaveStreamFile(slug, filename, r.Body, func(bytesSoFar int64) error {
 		if time.Since(lastReport) >= time.Second {
+			if !s.validTaskToken(r, task) {
+				return http.ErrAbortHandler
+			}
 			elapsed := time.Since(started).Seconds()
 			var speed int64
 			if elapsed > 0 {
 				speed = int64(float64(bytesSoFar) / elapsed)
 			}
-			s.hub.RecordBandwidth(speed)
+
 			_ = s.store.UpdateTaskProgress(task.ID, "active", task.ProgressPercent, speed, bytesSoFar, task.BytesTotal, 0, "", "", "")
 			if updated, err := s.store.GetTask(task.ID); err == nil {
 				s.hub.Broadcast("task_update", updated)
 			}
 			lastReport = time.Now()
 		}
+		return nil
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -470,8 +506,17 @@ func (s *Server) handleStreamDeployFile(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusUnauthorized, "invalid stream token")
 		return
 	}
-	slug := chi.URLParam(r, "slug")
+	img, err := s.store.GetImage(task.ImageID)
+	if err != nil {
+		writeError(w, 404, "image not found")
+		return
+	}
+	slug := storage.Generation(img)
 	filename := chi.URLParam(r, "filename")
+	if !storage.StreamName(filename) {
+		writeError(w, 400, "invalid stream name")
+		return
+	}
 
 	fullPath, err := s.storage.ImageFilePath(slug, filename)
 	if err != nil {
@@ -514,6 +559,9 @@ func (s *Server) handleStreamDeployFile(w http.ResponseWriter, r *http.Request) 
 				return
 			}
 			if time.Since(lastReport) >= time.Second {
+				if !s.validTaskToken(r, task) {
+					return
+				}
 				elapsed := time.Since(started).Seconds()
 				var speed, eta int64
 				if elapsed > 0 {
@@ -522,7 +570,7 @@ func (s *Server) handleStreamDeployFile(w http.ResponseWriter, r *http.Request) 
 						eta = (stat.Size() - sent) / speed
 					}
 				}
-				s.hub.RecordBandwidth(speed)
+
 				pct := float64(sent) / float64(stat.Size()) * 100
 				_ = s.store.UpdateTaskProgress(task.ID, "active", pct, speed, sent, stat.Size(), eta, "", "", "")
 				if updated, err := s.store.GetTask(task.ID); err == nil {
@@ -540,50 +588,89 @@ func (s *Server) handleStreamDeployFile(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
+func (s *Server) grant(scope, mac string, id int64) string {
+	token, _ := signSession(s.cfg.AgentToken, sessionClaims{Username: mac, Role: scope, UserID: id, Exp: time.Now().Add(10 * time.Minute).Unix()})
+	return token
+}
 func (s *Server) validAgentToken(r *http.Request) bool {
-	tok := r.Header.Get("X-Mist-Agent-Token")
-	if tok == "" {
-		tok = r.URL.Query().Get("token")
-	}
-	return tok != "" && tok == s.cfg.AgentToken
+	c, err := verifySession(s.cfg.AgentToken, r.Header.Get("X-Mist-Agent-Token"))
+	return err == nil && c.Role == "register" && c.Username != ""
 }
-
-func (s *Server) validTaskToken(r *http.Request, task *models.Task) bool {
-	tok := r.Header.Get("X-Mist-Task-Token")
-	if tok == "" {
-		tok = r.URL.Query().Get("token")
+func (s *Server) handleClaim(w http.ResponseWriter, r *http.Request) {
+	id, err := parseIDParam(r, "id")
+	c, e := verifySession(s.cfg.AgentToken, r.Header.Get("X-Mist-Task-Token"))
+	if err != nil || e != nil || c.Role != "claim" || c.UserID != id {
+		writeError(w, 401, "Invalid or expired boot ticket")
+		return
 	}
-	return tok != "" && tok == task.Token
-}
-
-func (s *Server) authorizeStream(r *http.Request) (*models.Task, bool) {
-	if s.validAgentToken(r) {
-		return nil, true
+	h, err := s.store.FindHostByMAC(c.Username)
+	if err != nil || !h.Enabled {
+		writeError(w, 403, "Unknown or disabled host")
+		return
 	}
-	tok := r.Header.Get("X-Mist-Task-Token")
-	if tok == "" {
-		tok = r.URL.Query().Get("token")
-	}
-	if tok == "" {
-		return nil, false
-	}
-	task, err := s.store.GetTaskByToken(tok)
+	t, err := s.store.Claim(id, h.ID)
 	if err != nil {
+		writeError(w, 409, "Task unavailable or concurrency limit reached")
+		return
+	}
+	s.hub.Broadcast("task_update", t)
+	writeJSON(w, 200, map[string]string{"token": t.Token})
+}
+func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
+	id, _ := parseIDParam(r, "id")
+	t, err := s.store.GetTaskByToken(r.Header.Get("X-Mist-Task-Token"))
+	if err != nil || t.ID != id {
+		writeError(w, 403, "Task stopped")
+		return
+	}
+	part, _ := strconv.Atoi(r.URL.Query().Get("ready"))
+	speed, _ := strconv.Atoi(r.URL.Query().Get("speed"))
+	if part < 0 || part > 256 || speed < 0 || speed > 1000000 || s.store.Heartbeat(id, part, speed) != nil {
+		writeError(w, 409, "Task stopped")
+		return
+	}
+	current := 0
+	if t.MulticastSessionID != nil {
+		ms, err := s.store.GetMulticastSession(*t.MulticastSessionID)
+		if err != nil || ms.FinishedAt != nil {
+			writeError(w, 409, "Session ended")
+			return
+		}
+		current = ms.CurrentPartition
+	}
+	writeJSON(w, 200, map[string]int{"partition": current})
+}
+func (s *Server) validTaskToken(r *http.Request, t *models.Task) bool {
+	current, err := s.store.GetTaskByToken(r.Header.Get("X-Mist-Task-Token"))
+	return err == nil && current.ID == t.ID && subtle.ConstantTimeCompare([]byte(t.Token), []byte(current.Token)) == 1
+}
+func (s *Server) authorizeStream(r *http.Request) (*models.Task, bool) {
+	t, err := s.store.GetTaskByToken(r.Header.Get("X-Mist-Task-Token"))
+	if err != nil || ((r.Method == http.MethodGet) != (t.Type == "deploy" || t.Type == "multicast_deploy")) {
 		return nil, false
 	}
-	return task, true
+	img, err := s.store.GetImage(t.ImageID)
+	if err != nil || !img.IsEnabled || img.Slug != chi.URLParam(r, "slug") || !storage.ValidSlug(img.Slug) || (t.Type == "capture" && (img.IsProtected || storage.Generation(img) == storage.CaptureDir(img.ID, t.ID))) {
+		return nil, false
+	}
+	return t, true
 }
-
-func (s *Server) publicURLForRequest(r *http.Request) string {
-	if s.cfg.PublicURL != "" && !strings.Contains(s.cfg.PublicURL, "localhost") {
-		return strings.TrimRight(s.cfg.PublicURL, "/")
-	}
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-	if r.Host != "" {
-		return fmt.Sprintf("%s://%s", scheme, r.Host)
-	}
+func (s *Server) publicURLForRequest(_ *http.Request) string {
+	s.cfgMu.RLock()
+	defer s.cfgMu.RUnlock()
 	return strings.TrimRight(s.cfg.PublicURL, "/")
+}
+func (s *Server) handleVerifyImage(w http.ResponseWriter, r *http.Request) {
+	id, _ := parseIDParam(r, "id")
+	img, err := s.store.GetImage(id)
+	if err != nil {
+		writeError(w, 404, "Image not found")
+		return
+	}
+	manifest, err := s.storage.VerifiedManifest(r.Context(), img, true)
+	if err != nil {
+		writeError(w, 409, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]bool{"sha256": len(manifest.SHA256) > 0})
 }

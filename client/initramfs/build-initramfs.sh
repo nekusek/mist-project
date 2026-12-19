@@ -7,7 +7,7 @@ WORK_DIR="${SCRIPT_DIR}/build"
 
 mkdir -p "${OUT_DIR}/tftp" "${WORK_DIR}"
 
-docker build -t mist-initramfs-rootfs:latest "${SCRIPT_DIR}"
+if [[ ${MIST_SKIP_ROOTFS_BUILD:-0} != 1 ]]; then docker build -t mist-initramfs-rootfs:latest "${SCRIPT_DIR}"; fi
 
 rm -rf "${WORK_DIR}/rootfs"
 mkdir -p "${WORK_DIR}/rootfs"
@@ -34,7 +34,7 @@ fi
 chmod -R u+rX "${WORK_DIR}/rootfs"
 (
     cd "${WORK_DIR}/rootfs"
-    find . -print0 | cpio --null -o --format=newc --owner=+0:+0 | zstd -T0 -19 -o "${OUT_DIR}/tftp/initramfs-mist.cpio.zst"
+    find . -print0 | LC_ALL=C sort -z | cpio --null -o --reproducible --format=newc --owner=+0:+0 | zstd -f -T0 -15 -o "${OUT_DIR}/tftp/initramfs-mist.cpio.zst"
 )
 
 echo "Built initramfs -> ${OUT_DIR}/tftp/initramfs-mist.cpio.zst"

@@ -1,12 +1,17 @@
 package storage
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
+	"regexp"
+	"sync"
 
 	"github.com/mist-project/mist/internal/models"
 )
@@ -14,6 +19,8 @@ import (
 type Manager struct {
 	ImagesDir string
 	TFTPDir   string
+	verifyMu  sync.Mutex
+	verified  map[string]fileStamp
 }
 
 func New(imagesDir, tftpDir string) (*Manager, error) {
@@ -25,16 +32,45 @@ func New(imagesDir, tftpDir string) (*Manager, error) {
 	}
 	return &Manager{
 		ImagesDir: imagesDir,
-		TFTPDir:   tftpDir,
+		TFTPDir:   tftpDir, verified: make(map[string]fileStamp),
 	}, nil
 }
 
-func (m *Manager) ImageDir(slug string) (string, error) {
-	clean := filepath.Clean(slug)
-	if clean == "." || clean == ".." || strings.ContainsAny(clean, `/\`) {
-		return "", fmt.Errorf("invalid image slug %q", slug)
+var validName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
+var validPart = regexp.MustCompile(`^p[1-9][0-9]{0,3}\.partclone\.zst$`)
+
+func ValidSlug(name string) bool { return validName.MatchString(name) }
+func StreamName(name string) bool {
+	return validPart.MatchString(name) || name == "partition_table.sfdisk" || name == "mbr_backup.bin"
+}
+func Generation(img *models.Image) string {
+	if img.Manifest != nil && img.Manifest.Generation > 0 {
+		return CaptureDir(img.ID, img.Manifest.Generation)
 	}
-	return filepath.Join(m.ImagesDir, clean), nil
+	return img.Slug
+}
+func CaptureDir(imageID, taskID int64) string { return fmt.Sprintf(".mist-%d-%d", imageID, taskID) }
+
+var internalDir = regexp.MustCompile(`^\.mist-[0-9]+-[0-9]+$`)
+
+func safePath(p string) (string, error) {
+	info, err := os.Lstat(p)
+	if errors.Is(err, os.ErrNotExist) {
+		return p, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return "", errors.New("symlink not allowed")
+	}
+	return p, nil
+}
+func (m *Manager) ImageDir(slug string) (string, error) {
+	if !ValidSlug(slug) && !internalDir.MatchString(slug) {
+		return "", errors.New("invalid image slug")
+	}
+	return safePath(filepath.Join(m.ImagesDir, slug))
 }
 
 func (m *Manager) ImageFilePath(slug, fileName string) (string, error) {
@@ -42,14 +78,13 @@ func (m *Manager) ImageFilePath(slug, fileName string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	cleanFile := filepath.Base(fileName)
-	if cleanFile == "." || cleanFile == ".." {
-		return "", fmt.Errorf("invalid file name %q", fileName)
+	if !validName.MatchString(fileName) {
+		return "", errors.New("invalid file name")
 	}
-	return filepath.Join(dir, cleanFile), nil
+	return safePath(filepath.Join(dir, fileName))
 }
 
-func (m *Manager) SaveStreamFile(slug, fileName string, r io.Reader, onProgress func(written int64)) (int64, error) {
+func (m *Manager) SaveStreamFile(slug, fileName string, r io.Reader, onProgress func(written int64) error) (int64, error) {
 	dir, err := m.ImageDir(slug)
 	if err != nil {
 		return 0, err
@@ -62,12 +97,12 @@ func (m *Manager) SaveStreamFile(slug, fileName string, r io.Reader, onProgress 
 	if err != nil {
 		return 0, err
 	}
-	tmpPath := dstPath + ".part"
-	f, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o640)
+	f, err := os.CreateTemp(dir, ".upload-*")
 	if err != nil {
 		return 0, err
 	}
-
+	defer os.Remove(f.Name())
+	defer f.Close()
 	buf := make([]byte, 256*1024)
 	var written int64
 	for {
@@ -77,11 +112,13 @@ func (m *Manager) SaveStreamFile(slug, fileName string, r io.Reader, onProgress 
 			written += int64(wn)
 			if writeErr != nil {
 				_ = f.Close()
-				_ = os.Remove(tmpPath)
+
 				return written, writeErr
 			}
 			if onProgress != nil {
-				onProgress(written)
+				if err := onProgress(written); err != nil {
+					return written, err
+				}
 			}
 		}
 		if readErr == io.EOF {
@@ -89,14 +126,17 @@ func (m *Manager) SaveStreamFile(slug, fileName string, r io.Reader, onProgress 
 		}
 		if readErr != nil {
 			_ = f.Close()
-			_ = os.Remove(tmpPath)
+
 			return written, readErr
 		}
+	}
+	if err := f.Sync(); err != nil {
+		return written, err
 	}
 	if err := f.Close(); err != nil {
 		return written, err
 	}
-	if err := os.Rename(tmpPath, dstPath); err != nil {
+	if err := os.Link(f.Name(), dstPath); err != nil {
 		return written, err
 	}
 	return written, nil
@@ -114,7 +154,15 @@ func (m *Manager) SaveManifest(slug string, manifest *models.ImageManifest) erro
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, "manifest.json"), data, 0o640)
+	f, err := os.OpenFile(filepath.Join(dir, "manifest.json"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if _, err = f.Write(data); err != nil {
+		return err
+	}
+	return f.Sync()
 }
 
 func (m *Manager) LoadManifest(slug string) (*models.ImageManifest, error) {
@@ -133,10 +181,98 @@ func (m *Manager) LoadManifest(slug string) (*models.ImageManifest, error) {
 	return &manifest, nil
 }
 
-func (m *Manager) DeleteImageDir(slug string) error {
-	dir, err := m.ImageDir(slug)
+type fileStamp struct {
+	info os.FileInfo
+	sum  string
+}
+
+func (m *Manager) digest(ctx context.Context, path string, size int64, force bool) (string, error) {
+	info, err := os.Stat(path)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return os.RemoveAll(dir)
+	if !info.Mode().IsRegular() || info.Size() <= 0 || (size > 0 && info.Size() != size) {
+		return "", fmt.Errorf("invalid size or file type: %s", filepath.Base(path))
+	}
+	m.verifyMu.Lock()
+	stamp, ok := m.verified[path]
+	m.verifyMu.Unlock()
+	if !force && ok && os.SameFile(info, stamp.info) && info.ModTime() == stamp.info.ModTime() && info.Size() == stamp.info.Size() {
+		return stamp.sum, nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	for {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		if _, err := io.CopyN(h, f, 4<<20); err == io.EOF {
+			break
+		} else if err != nil {
+			return "", err
+		}
+	}
+	sum := hex.EncodeToString(h.Sum(nil))
+	m.verifyMu.Lock()
+	m.verified[path] = fileStamp{info, sum}
+	m.verifyMu.Unlock()
+	return sum, nil
+}
+
+func (m *Manager) Validate(ctx context.Context, dir string, manifest *models.ImageManifest, capture, force bool) error {
+	if manifest == nil || manifest.SchemaVersion != 1 || manifest.Compression != "zstd" || manifest.DiskSizeBytes <= 0 || len(manifest.Partitions) == 0 || len(manifest.Partitions) > 256 ||
+		(manifest.DiskLayout != "gpt" && manifest.DiskLayout != "mbr") {
+		return errors.New("invalid or missing Mist disk manifest")
+	}
+	if capture {
+		manifest.SHA256 = make(map[string]string)
+	}
+	files := map[string]int64{"partition_table.sfdisk": 0}
+	if manifest.DiskLayout == "mbr" {
+		files["mbr_backup.bin"] = 1 << 20
+	}
+	remaining := manifest.DiskSizeBytes
+	for _, p := range manifest.Partitions {
+		if _, ok := files[p.FileName]; ok || p.Number < 1 || p.Number > 4096 || p.FileName != fmt.Sprintf("p%d.partclone.zst", p.Number) || p.SizeBytes < 1 || p.SizeBytes > remaining || p.CompressedBytes < 1 {
+			return fmt.Errorf("invalid partition %d", p.Number)
+		}
+		remaining -= p.SizeBytes
+		files[p.FileName] = p.CompressedBytes
+	}
+	for name, size := range files {
+		path, err := m.ImageFilePath(dir, name)
+		if err != nil {
+			return err
+		}
+		sum, err := m.digest(ctx, path, size, force)
+		if err != nil {
+			return err
+		}
+		if capture {
+			manifest.SHA256[name] = sum
+		} else if (manifest.Generation > 0 || len(manifest.SHA256) > 0) && manifest.SHA256[name] != sum {
+			return fmt.Errorf("SHA256 mismatch: %s", name)
+		}
+	}
+	return nil
+}
+
+func (m *Manager) VerifiedManifest(ctx context.Context, img *models.Image, force bool) (*models.ImageManifest, error) {
+	dir := Generation(img)
+	manifest := img.Manifest
+	if manifest == nil {
+		var err error
+		manifest, err = m.LoadManifest(dir)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := m.Validate(ctx, dir, manifest, false, force); err != nil {
+		return nil, err
+	}
+	return manifest, nil
 }

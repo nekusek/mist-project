@@ -34,7 +34,15 @@ type HostNIC struct {
 	LastCarrier   bool   `json:"last_carrier"`
 }
 
+type Disk struct {
+	Name   string `json:"name"`
+	Model  string `json:"model"`
+	Serial string `json:"serial"`
+	Size   int64  `json:"size"`
+}
 type Host struct {
+	BoardModel      string     `json:"board_model"`
+	Disks           []Disk     `json:"disks,omitempty"`
 	ID              int64      `json:"id"`
 	Name            string     `json:"name"`
 	RoomID          *int64     `json:"room_id"`
@@ -77,6 +85,10 @@ type ImagePartition struct {
 }
 
 type ImageManifest struct {
+	Generation int64             `json:"generation,omitempty"`
+	SHA256     map[string]string `json:"sha256,omitempty"`
+	SectorSize int               `json:"sector_size,omitempty"`
+
 	SchemaVersion int              `json:"schema_version"`
 	DiskLayout    string           `json:"disk_layout"`
 	SourceDisk    string           `json:"source_disk"`
@@ -107,6 +119,12 @@ type Image struct {
 }
 
 type MulticastSession struct {
+	Name            string `json:"name"`
+	BytesSent       int64  `json:"bytes_sent"`
+	BytesTotal      int64  `json:"bytes_total"`
+	AverageBps      int64  `json:"average_bps"`
+	Retransmissions *int64 `json:"retransmissions"`
+
 	ID               int64      `json:"id"`
 	RoomID           *int64     `json:"room_id"`
 	RoomName         string     `json:"room_name,omitempty"`
@@ -133,6 +151,9 @@ type MulticastSession struct {
 }
 
 type Task struct {
+	ReadyPartition int `json:"ready_partition"`
+	LinkSpeed      int `json:"link_speed_mbps"`
+
 	ID                 int64      `json:"id"`
 	Type               string     `json:"type"`
 	HostID             int64      `json:"host_id"`
@@ -200,6 +221,7 @@ type AuditLog struct {
 }
 
 type PXESettings struct {
+	Order          string `json:"order"`
 	MenuTitle      string `json:"menu_title"`
 	TimeoutSec     int    `json:"timeout_sec"`
 	DefaultItem    string `json:"default_item"`

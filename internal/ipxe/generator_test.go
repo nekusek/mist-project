@@ -66,6 +66,9 @@ func TestRenderMenuRichFOG(t *testing.T) {
 		},
 	})
 
+	if strings.Contains(script, "4321") || strings.Contains(script, "&token=") {
+		t.Fatal("secret in menu")
+	}
 	for _, want := range []string{
 		"console --x 1024 --y 768 --picture",
 		"item quickreg",
@@ -73,7 +76,7 @@ func TestRenderMenuRichFOG(t *testing.T) {
 		"item menu_deploy",
 		"item diag",
 		"item deploy_1",
-		"iseq ${pin} 4321",
+		"param pin ${pin}",
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("expected menu to contain %q\n%s", want, script)

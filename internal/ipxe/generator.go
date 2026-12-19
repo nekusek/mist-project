@@ -2,6 +2,8 @@ package ipxe
 
 import (
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/mist-project/mist/internal/models"
@@ -28,7 +30,15 @@ func RenderScript(ctx BootContext) string {
 	b.WriteString("#!ipxe\n")
 	b.WriteString("isset ${netX/mac} && set boot_mac ${netX/mac} || set boot_mac " + ctx.MAC + "\n")
 
+	if !ValidSettings(ctx.PXE) {
+		ctx.PXE.KernelArgs = ""
+		ctx.PXE.DefaultItem = "local"
+		ctx.PXE.Order = ""
+	}
 	if ctx.Task != nil && ctx.Image != nil {
+		if !slug.MatchString(ctx.Image.Slug) {
+			return "#!ipxe\necho Invalid image identifier\nexit 1\n"
+		}
 		b.WriteString(renderTaskBoot(ctx))
 		return b.String()
 	}
@@ -52,7 +62,7 @@ func renderTaskBoot(ctx BootContext) string {
 		fmt.Sprintf("mist_task_type=%s", ctx.Task.Type),
 		fmt.Sprintf("mist_image_slug=%s", ctx.Image.Slug),
 		fmt.Sprintf("mist_image_id=%d", ctx.Image.ID),
-		fmt.Sprintf("mist_resizable=%t", ctx.Image.Resizable),
+		fmt.Sprintf("mist_resizable=%t", ctx.Image.Resizable && ctx.Image.ImageType != "single_disk_non_resizable"),
 		fmt.Sprintf("mist_zstd_level=%d", zstdLevel),
 		"quiet",
 		"ip=none",
@@ -62,7 +72,7 @@ func renderTaskBoot(ctx BootContext) string {
 		args = append(args,
 			fmt.Sprintf("mist_mcast_addr=%s", ctx.Mcast.McastAddr),
 			fmt.Sprintf("mist_mcast_port=%d", ctx.Mcast.Port),
-			fmt.Sprintf("mist_mcast_session=%d", ctx.Mcast.ID),
+			fmt.Sprintf("mist_mcast_session=%d", ctx.Mcast.ID), fmt.Sprintf("mist_mcast_wait=%d", ctx.Mcast.MaxWaitSec), fmt.Sprintf("mist_mcast_ttl=%d", ctx.Mcast.TTL),
 		)
 	}
 	if extra := strings.TrimSpace(ctx.PXE.KernelArgs); extra != "" {
@@ -70,181 +80,150 @@ func renderTaskBoot(ctx BootContext) string {
 	}
 
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf("echo Mist Project: starting %s task #%d (%s)\n", ctx.Task.Type, ctx.Task.ID, ctx.Image.Name))
+	b.WriteString(fmt.Sprintf("echo Mist Project: starting %s task #%d (%s)\n", ctx.Task.Type, ctx.Task.ID, label(ctx.Image.Name)))
 	b.WriteString(fmt.Sprintf("kernel %s/boot/vmlinuz-mist %s\n", ctx.ServerURL, strings.Join(args, " ")))
 	b.WriteString(fmt.Sprintf("initrd %s/boot/initramfs-mist.cpio.zst\n", ctx.ServerURL))
 	b.WriteString("boot\n")
 	return b.String()
 }
 
+var (
+	unsafeLabel = regexp.MustCompile(`[^[:alnum:] ._:/()+-]`)
+	slug        = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
+	arg         = regexp.MustCompile(`^[a-zA-Z0-9._-]+(=[a-zA-Z0-9,/.:_+-]+)?$`)
+	items       = []string{"local", "quickreg", "fullreg", "inventory", "menu_deploy", "menu_capture", "menu_multicast", "diag", "netinfo", "disk", "shell", "reboot", "poweroff"}
+)
+
+func label(s string) string { return unsafeLabel.ReplaceAllString(s, " ") }
+func ValidSettings(p models.PXESettings) bool {
+	if p.TimeoutSec < 0 || p.TimeoutSec > 600 || !slices.Contains([]string{"", "local", "quickreg", "fullreg"}, p.DefaultItem) || len(p.MenuTitle) > 80 || len(p.KernelArgs) > 512 {
+		return false
+	}
+	for _, a := range strings.Fields(p.KernelArgs) {
+		k, _, _ := strings.Cut(a, "=")
+		if !arg.MatchString(a) || strings.HasPrefix(k, "mist_") || slices.Contains([]string{"init", "initrd", "rdinit", "BOOTIF", "--"}, k) {
+			return false
+		}
+	}
+	if p.Order != "" {
+		order := strings.Split(p.Order, ",")
+		if len(order) != len(items) {
+			return false
+		}
+		for _, id := range items {
+			if !slices.Contains(order, id) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func renderMenu(ctx BootContext) string {
-	pxe := ctx.PXE
-	if pxe.MenuTitle == "" {
-		pxe.MenuTitle = "Mist Project Boot Console"
+	p := ctx.PXE
+	if p.MenuTitle == "" {
+		p.MenuTitle = "Mist Project Boot Console"
 	}
-	if pxe.TimeoutSec <= 0 {
-		pxe.TimeoutSec = 8
+	if p.TimeoutSec == 0 {
+		p.TimeoutSec = 8
 	}
-	if pxe.DefaultItem == "" {
-		pxe.DefaultItem = "local"
+	if p.DefaultItem == "" {
+		p.DefaultItem = "local"
 	}
-
-	hostLabel := "Unregistered Workstation"
-	roomLabel := "Unassigned"
+	host := "Unregistered workstation"
 	if ctx.Host != nil {
-		hostLabel = ctx.Host.Name
+		host = label(ctx.Host.Name)
 		if ctx.Host.RoomName != "" {
-			roomLabel = ctx.Host.RoomName
+			host += " / " + label(ctx.Host.RoomName)
 		}
 	}
-
 	var b strings.Builder
-	if pxe.UseBackground {
-		b.WriteString(fmt.Sprintf("console --x 1024 --y 768 --picture %s/api/v1/ipxe/bg.png ||\n", ctx.ServerURL))
+	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
+	if p.UseBackground {
+		line("console --x 1024 --y 768 --picture %s/api/v1/ipxe/bg.png --left 92 --right 92 --top 110 --bottom 90 || console ||", ctx.ServerURL)
 	}
-	b.WriteString("colour --rgb 0xffffff 7 ||\n")
-	b.WriteString("colour --rgb 0x0f172a 0 ||\n")
-	b.WriteString("colour --rgb 0x38bdf8 6 ||\n")
-	b.WriteString("colour --rgb 0x6366f1 4 ||\n")
-	b.WriteString("cpair --foreground 7 --background 0 0 ||\n")
-	b.WriteString("cpair --foreground 7 --background 4 1 ||\n")
-	b.WriteString("cpair --foreground 6 --background 0 2 ||\n")
-	b.WriteString("cpair --foreground 7 --background 0 3 ||\n")
-
-	b.WriteString("\n:menu\n")
-	b.WriteString(fmt.Sprintf("menu %s\n", pxe.MenuTitle))
-	b.WriteString(fmt.Sprintf("item --gap -- Host: %s | Lab: %s | MAC: ${boot_mac} | IP: ${netX/ip}\n", hostLabel, roomLabel))
-	b.WriteString("item --gap -- --------------------------------------------------------------------------\n")
-	b.WriteString("item local                Boot from Local Hard Drive\n")
-	b.WriteString("item quickreg             Quick Host Registration (Auto)\n")
-	b.WriteString("item fullreg              Full Host Registration & Lab Assignment\n")
-
-	if pxe.ShowQuickImage && len(ctx.Images) > 0 {
-		b.WriteString("item menu_deploy          Quick Image Deploy (Unicast) -->\n")
+	accent := map[string]string{"ocean": "06b6d4", "emerald": "10b981"}[p.Theme]
+	if accent == "" {
+		accent = "6366f1"
 	}
-	if pxe.ShowCapture && len(ctx.Images) > 0 {
-		b.WriteString("item menu_capture         Capture Disk to Image -->\n")
+	line("colour --rgb 0xffffff 7 ||\ncolour --rgb 0x0f172a 0 ||\ncolour --rgb 0x%s 4 ||", accent)
+	line("cpair --foreground 7 --background 0 0 ||\ncpair --foreground 7 --background 0 1 ||\ncpair --foreground 7 --background 4 2 ||\ncolour --rgb 0x7dd3fc 6 ||\ncpair --foreground 6 --background 0 3 ||")
+	line(":menu\nmenu %s", label(p.MenuTitle))
+	line("item --gap -- %s", host)
+	line("item --gap -- ${boot_mac}    ${netX/ip}    ${platform}")
+	titles := map[string]string{"local": "Boot from local disk", "quickreg": "Quick host registration", "fullreg": "Full host registration", "inventory": "Update hardware inventory", "netinfo": "Network diagnostics", "disk": "Disk information", "shell": "Troubleshooting shell", "reboot": "Reboot", "poweroff": "Power off"}
+	if p.ShowDiag {
+		titles["diag"] = "Hardware diagnostics"
 	}
-	if pxe.ShowMulticast && len(ctx.ActiveMcasts) > 0 {
-		b.WriteString(fmt.Sprintf("item menu_multicast       Join Active Multicast Session (%d live) -->\n", len(ctx.ActiveMcasts)))
+	type choice struct {
+		action, title, idKey string
+		id                   int64
 	}
-
-	b.WriteString("item --gap -- --------------------------------------------------------------------------\n")
-	if pxe.ShowDiag {
-		b.WriteString("item diag                 Hardware & Dual-NIC Diagnostics (Live Linux)\n")
-	}
-	b.WriteString("item netinfo              Show iPXE Network & PCI Info\n")
-	b.WriteString("item shell                iPXE Command Shell\n")
-	b.WriteString("item reboot               Reboot Workstation\n")
-	b.WriteString("item poweroff             Power Off Workstation\n")
-	b.WriteString(fmt.Sprintf("choose --default %s --timeout %d selected || goto %s\n", pxe.DefaultItem, pxe.TimeoutSec*1000, pxe.DefaultItem))
-	b.WriteString("goto ${selected}\n\n")
-
-	b.WriteString(":local\n")
-	b.WriteString("echo Booting from local storage...\n")
-	b.WriteString("iseq ${platform} efi && exit 1 || sanboot --no-describe --drive 0x80 || exit 1\n\n")
-
-	b.WriteString(":quickreg\n")
-	b.WriteString(fmt.Sprintf(
-		"kernel %s/boot/vmlinuz-mist initrd=initramfs-mist.cpio.zst BOOTIF=${boot_mac} mist_server=%s mist_agent_token=%s mist_task_type=register quiet ip=none\n",
-		ctx.ServerURL, ctx.ServerURL, ctx.AgentToken,
-	))
-	b.WriteString(fmt.Sprintf("initrd %s/boot/initramfs-mist.cpio.zst\nboot\n\n", ctx.ServerURL))
-
-	b.WriteString(":fullreg\n")
-	b.WriteString(fmt.Sprintf(
-		"kernel %s/boot/vmlinuz-mist initrd=initramfs-mist.cpio.zst BOOTIF=${boot_mac} mist_server=%s mist_agent_token=%s mist_task_type=interactive_register quiet ip=none\n",
-		ctx.ServerURL, ctx.ServerURL, ctx.AgentToken,
-	))
-	b.WriteString(fmt.Sprintf("initrd %s/boot/initramfs-mist.cpio.zst\nboot\n\n", ctx.ServerURL))
-
-	if pxe.ShowQuickImage && len(ctx.Images) > 0 {
-		b.WriteString(":menu_deploy\n")
-		if pxe.DeployPIN != "" {
-			b.WriteString("echo -n Enter Mist Deploy PIN: \n")
-			b.WriteString("read pin\n")
-			b.WriteString(fmt.Sprintf("iseq ${pin} %s || goto pin_denied\n", pxe.DeployPIN))
-		}
-		b.WriteString("menu Quick Image Deploy (Unicast)\n")
+	choices := map[string][]choice{}
+	if p.DeployPIN != "" {
 		for _, img := range ctx.Images {
 			if !img.IsEnabled {
 				continue
 			}
-			b.WriteString(fmt.Sprintf("item deploy_%d            %s [%s / %s]\n", img.ID, img.Name, img.OSType, strings.ToUpper(img.DiskLayout)))
-		}
-		b.WriteString("item menu                 <-- Back to Main Menu\n")
-		b.WriteString("choose target || goto menu\n")
-		b.WriteString("goto ${target}\n\n")
-
-		for _, img := range ctx.Images {
-			if !img.IsEnabled {
-				continue
+			if p.ShowQuickImage {
+				choices["menu_deploy"] = append(choices["menu_deploy"], choice{"deploy", label(img.Name), "image_id", img.ID})
 			}
-			b.WriteString(fmt.Sprintf(":deploy_%d\n", img.ID))
-			b.WriteString(fmt.Sprintf("chain %s/api/v1/ipxe/quick-deploy?mac=${boot_mac}&image_id=%d&token=%s\n\n", ctx.ServerURL, img.ID, ctx.AgentToken))
-		}
-	}
-
-	if pxe.ShowCapture && len(ctx.Images) > 0 {
-		b.WriteString(":menu_capture\n")
-		if pxe.DeployPIN != "" {
-			b.WriteString("echo -n Enter Mist Capture PIN: \n")
-			b.WriteString("read pin\n")
-			b.WriteString(fmt.Sprintf("iseq ${pin} %s || goto pin_denied\n", pxe.DeployPIN))
-		}
-		b.WriteString("menu Capture Workstation Disk to Image\n")
-		for _, img := range ctx.Images {
-			if img.IsProtected {
-				continue
+			if p.ShowCapture && !img.IsProtected {
+				choices["menu_capture"] = append(choices["menu_capture"], choice{"capture", label(img.Name), "image_id", img.ID})
 			}
-			b.WriteString(fmt.Sprintf("item capture_%d           Overwrite/Capture -> %s\n", img.ID, img.Name))
 		}
-		b.WriteString("item menu                 <-- Back to Main Menu\n")
-		b.WriteString("choose cap_target || goto menu\n")
-		b.WriteString("goto ${cap_target}\n\n")
-
-		for _, img := range ctx.Images {
-			if img.IsProtected {
-				continue
+		for _, ms := range ctx.ActiveMcasts {
+			if p.ShowMulticast && ms.Status == "waiting" && ms.CurrentPartition == 0 {
+				choices["menu_multicast"] = append(choices["menu_multicast"], choice{"multicast", label(ms.Name + " / " + ms.ImageName), "session_id", ms.ID})
 			}
-			b.WriteString(fmt.Sprintf(":capture_%d\n", img.ID))
-			b.WriteString(fmt.Sprintf("chain %s/api/v1/ipxe/quick-capture?mac=${boot_mac}&image_id=%d&token=%s\n\n", ctx.ServerURL, img.ID, ctx.AgentToken))
 		}
 	}
-
-	if pxe.ShowMulticast && len(ctx.ActiveMcasts) > 0 {
-		b.WriteString(":menu_multicast\n")
-		b.WriteString("menu Active Multicast Sessions\n")
-		for _, mc := range ctx.ActiveMcasts {
-			b.WriteString(fmt.Sprintf("item mcast_%d             Session #%d: %s (%s:%d)\n", mc.ID, mc.ID, mc.ImageName, mc.McastAddr, mc.Port))
-		}
-		b.WriteString("item menu                 <-- Back to Main Menu\n")
-		b.WriteString("choose mc_target || goto menu\n")
-		b.WriteString("goto ${mc_target}\n\n")
-
-		for _, mc := range ctx.ActiveMcasts {
-			b.WriteString(fmt.Sprintf(":mcast_%d\n", mc.ID))
-			b.WriteString(fmt.Sprintf("chain %s/api/v1/ipxe/join-multicast?mac=${boot_mac}&session_id=%d&token=%s\n\n", ctx.ServerURL, mc.ID, ctx.AgentToken))
+	for id := range choices {
+		titles[id] = map[string]string{"menu_deploy": "Quick image deploy", "menu_capture": "Capture disk image", "menu_multicast": "Join multicast session"}[id] + "  [PIN]"
+	}
+	order := items
+	if p.Order != "" {
+		order = strings.Split(p.Order, ",")
+	}
+	for _, id := range order {
+		if title := titles[id]; title != "" {
+			line("item %s  %s", id, title)
 		}
 	}
-
-	if pxe.ShowDiag {
-		b.WriteString(":diag\n")
-		b.WriteString(fmt.Sprintf(
-			"kernel %s/boot/vmlinuz-mist initrd=initramfs-mist.cpio.zst BOOTIF=${boot_mac} mist_server=%s mist_agent_token=%s mist_task_type=diag quiet ip=none\n",
-			ctx.ServerURL, ctx.ServerURL, ctx.AgentToken,
-		))
-		b.WriteString(fmt.Sprintf("initrd %s/boot/initramfs-mist.cpio.zst\nboot\n\n", ctx.ServerURL))
+	line("choose --default %s --timeout %d selected || goto local\ngoto ${selected}", p.DefaultItem, p.TimeoutSec*1000)
+	line(":local\niseq ${platform} efi && exit 0 || sanboot --no-describe --drive 0x80 || exit 0")
+	for _, action := range []struct{ id, kind string }{{"quickreg", "register"}, {"fullreg", "interactive_register"}, {"inventory", "register"}, {"disk", "disk"}, {"diag", "diag"}} {
+		if titles[action.id] == "" {
+			continue
+		}
+		ticket := ""
+		if strings.Contains(action.kind, "register") && ctx.AgentToken != "" {
+			ticket = " mist_agent_token=" + ctx.AgentToken
+		}
+		line(":%s\nkernel %s/boot/vmlinuz-mist initrd=initramfs-mist.cpio.zst BOOTIF=${boot_mac} mist_server=%s mist_task_type=%s%s quiet ip=none %s", action.id, ctx.ServerURL, ctx.ServerURL, action.kind, ticket, p.KernelArgs)
+		line("initrd %s/boot/initramfs-mist.cpio.zst\nboot", ctx.ServerURL)
 	}
-
-	b.WriteString(":pin_denied\n")
-	b.WriteString("echo Invalid PIN!\nsleep 2\ngoto menu\n\n")
-
-	b.WriteString(":netinfo\n")
-	b.WriteString("ifstat\nroute\necho Platform: ${platform} | Arch: ${buildarch} | BOOTIF: ${boot_mac}\nprompt Press any key to return to menu...\ngoto menu\n\n")
-
-	b.WriteString(":shell\nshell\ngoto menu\n\n")
-	b.WriteString(":reboot\nreboot\n\n")
-	b.WriteString(":poweroff\npoweroff\n")
+	for _, id := range order {
+		opts := choices[id]
+		if len(opts) == 0 {
+			continue
+		}
+		line(":%s\nmenu %s\nitem menu  Back", id, titles[id])
+		for _, opt := range opts {
+			line("item %s_%d  %s", opt.action, opt.id, opt.title)
+		}
+		line("choose target || goto menu\ngoto ${target}")
+		for _, opt := range opts {
+			endpoint := "quick-" + opt.action
+			if opt.action == "multicast" {
+				endpoint = "join-multicast"
+			}
+			line(":%s_%d\nform Confirm %s - %s\nitem --secret pin PIN\npresent || goto menu", opt.action, opt.id, opt.action, opt.title)
+			line("params\nparam pin ${pin}\nclear pin\nchain %s/api/v1/ipxe/%s?mac=${boot_mac}&%s=%d##params || goto denied\nexit", ctx.ServerURL, endpoint, opt.idKey, opt.id)
+		}
+	}
+	line(":denied\necho Authorization or task failed\nsleep 3\ngoto menu")
+	line(":netinfo\nifstat\nroute\nprompt Press any key to return...\ngoto menu")
+	line(":shell\nshell\ngoto menu\n:reboot\nreboot\n:poweroff\npoweroff")
 	return b.String()
 }

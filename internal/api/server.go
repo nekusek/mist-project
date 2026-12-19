@@ -2,12 +2,14 @@ package api
 
 import (
 	"encoding/json"
+	"github.com/mist-project/mist/internal/sysinit"
 	"io"
 	"io/fs"
 	"net/http"
 	"path"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -21,7 +23,9 @@ import (
 )
 
 type Server struct {
+	Metrics sysinit.Sampler
 	cfg     *config.Config
+	cfgMu   sync.RWMutex
 	store   *db.Store
 	storage *storage.Manager
 	mcast   *multicast.Manager
@@ -44,8 +48,17 @@ func NewServer(cfg *config.Config, store *db.Store, st *storage.Manager, mcast *
 
 func (s *Server) Router() http.Handler {
 	r := chi.NewRouter()
-	r.Use(middleware.RealIP)
+	r.Use(http.NewCrossOriginProtection().Handler)
 	r.Use(middleware.Recoverer)
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			if strings.HasPrefix(r.URL.Path, "/api/") {
+				w.Header().Set("Cache-Control", "no-store")
+			}
+			next.ServeHTTP(w, r)
+		})
+	})
 
 	r.Get("/boot/{file}", s.handleServeBootFile)
 
@@ -61,13 +74,15 @@ func (s *Server) Router() http.Handler {
 
 		api.Get("/ipxe/boot", s.handleIPXEBoot)
 		api.Get("/ipxe/bg.png", s.handleIPXEBGGet)
-		api.Get("/ipxe/quick-deploy", s.handleIPXEQuickDeploy)
-		api.Get("/ipxe/quick-capture", s.handleIPXEQuickCapture)
-		api.Get("/ipxe/join-multicast", s.handleIPXEJoinMulticast)
+		api.Post("/ipxe/quick-deploy", s.handleIPXEQuickDeploy)
+		api.Post("/ipxe/quick-capture", s.handleIPXEQuickCapture)
+		api.Post("/ipxe/join-multicast", s.handleIPXEJoinMulticast)
 
 		api.Get("/agent/rooms", s.handleAgentRooms)
 		api.Get("/agent/images", s.handleAgentImages)
 		api.Post("/agent/register", s.handleAgentRegister)
+		api.Post("/agent/tasks/{id}/claim", s.handleClaim)
+		api.Post("/agent/tasks/{id}/heartbeat", s.handleHeartbeat)
 		api.Post("/agent/tasks/{id}/progress", s.handleAgentTaskProgress)
 
 		api.Get("/stream/manifest/{slug}", s.handleStreamManifestGet)
@@ -116,6 +131,7 @@ func (s *Server) Router() http.Handler {
 			priv.Post("/hosts/{id}/deploy", s.handleHostTask("deploy"))
 			priv.Post("/hosts/{id}/capture", s.handleHostTask("capture"))
 
+			priv.Post("/images/{id}/verify", s.handleVerifyImage)
 			priv.Get("/images", s.handleListImages)
 			priv.Post("/images", s.handleCreateImage)
 			priv.Put("/images/{id}", s.handleUpdateImage)
@@ -125,6 +141,18 @@ func (s *Server) Router() http.Handler {
 			priv.Post("/tasks/clear-completed", s.handleClearCompletedTasks)
 			priv.Post("/tasks/{id}/cancel", s.handleCancelTask)
 
+			priv.Get("/multicast/diagnostics", func(w http.ResponseWriter, r *http.Request) {
+				writeJSON(w, 200, sysinit.Diagnostics(s.publicURLForRequest(r)))
+			})
+			priv.Get("/multicast/{id}/clients", func(w http.ResponseWriter, r *http.Request) {
+				id, _ := parseIDParam(r, "id")
+				v, err := s.store.Receivers(id)
+				if err != nil {
+					writeError(w, 500, "Cannot read clients")
+					return
+				}
+				writeJSON(w, 200, v)
+			})
 			priv.Get("/multicast", s.handleListMulticast)
 			priv.Post("/multicast", s.handleStartMulticast)
 			priv.Post("/multicast/{id}/cancel", s.handleCancelMulticast)

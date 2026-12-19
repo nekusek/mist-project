@@ -36,6 +36,7 @@ func (s *Store) GetPXESettings() models.PXESettings {
 		timeout = 8
 	}
 	return models.PXESettings{
+		Order:          s.GetSetting("pxe_order", ""),
 		MenuTitle:      s.GetSetting("pxe_menu_title", "Mist Project Boot Console"),
 		TimeoutSec:     timeout,
 		DefaultItem:    s.GetSetting("pxe_default_item", "local"),
@@ -297,7 +298,7 @@ func (s *Store) ListActiveMulticastSessions() ([]models.MulticastSession, error)
 		SELECT m.id, m.room_id, COALESCE(r.name, ''), m.image_id, COALESCE(i.name, ''),
 		       m.status, m.interface_name, m.mcast_addr, m.port, m.min_receivers, m.max_wait_sec,
 		       m.max_bitrate, m.ttl, m.connected_clients, m.current_partition, m.total_partitions,
-		       m.progress_percent, m.speed_bps, m.pid, m.error_message, m.started_at, m.finished_at, m.created_at
+		       m.progress_percent, m.speed_bps, m.pid, m.error_message, m.started_at, m.finished_at, m.created_at,m.name,m.bytes_sent,m.bytes_total,m.average_bps,m.retransmissions
 		FROM multicast_sessions m
 		LEFT JOIN rooms r ON r.id = m.room_id
 		LEFT JOIN images i ON i.id = m.image_id

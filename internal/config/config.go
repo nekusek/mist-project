@@ -4,9 +4,13 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 type Config struct {
@@ -21,6 +25,8 @@ type Config struct {
 	McastIface    string `json:"mcast_interface"`
 	McastBasePort int    `json:"mcast_base_port"`
 	GitHubRepo    string `json:"github_repo"`
+	TLSCert       string `json:"tls_cert,omitempty"`
+	TLSKey        string `json:"tls_key,omitempty"`
 	ConfigFile    string `json:"-"`
 }
 
@@ -84,7 +90,7 @@ func (c *Config) Save() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(c.ConfigFile, data, 0o600)
+	return replace(c.ConfigFile, data, 0600)
 }
 
 func applyEnv(cfg *Config) {
@@ -129,4 +135,58 @@ func randomHex(bytesLen int) string {
 	b := make([]byte, bytesLen)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+func replace(path string, data []byte, mode os.FileMode) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".mist-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	if _, err = f.Write(data); err != nil {
+		return err
+	}
+	if err = f.Chmod(mode); err != nil {
+		return err
+	}
+	if err = f.Sync(); err != nil {
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}
+func (c *Config) Validate() error {
+	u, err := url.Parse(c.PublicURL)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" || strings.ContainsAny(c.PublicURL, "$;|{}& #?") || (u.Scheme != "http" && u.Scheme != "https") {
+		return errors.New("Expected a plain HTTP(S) origin")
+	}
+	_, listen, err := net.SplitHostPort(c.ListenAddr)
+	port := u.Port()
+	if port == "" {
+		port = "80"
+		if u.Scheme == "https" {
+			port = "443"
+		}
+	}
+	n, _ := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 || listen != port {
+		return errors.New("Public URL and listener ports must match")
+	}
+	if (c.TLSCert == "") != (c.TLSKey == "") || (u.Scheme == "https") != (c.TLSCert != "") {
+		return errors.New("Configure both certificate and key for HTTPS")
+	}
+	if c.McastBasePort < 1024 || c.McastBasePort > 65436 || c.McastBasePort%2 != 0 {
+		return errors.New("Invalid multicast base port")
+	}
+	return nil
+}
+func (c *Config) WriteChain() error {
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	data := "#!ipxe\nchain --autofree " + strings.TrimRight(c.PublicURL, "/") + "/api/v1/ipxe/boot?mac=${netX/mac}&bootif=${netX/mac}&arch=${buildarch}&mode=${platform}\n"
+	return replace(filepath.Join(c.TFTPDir, "mist.ipxe"), []byte(data), 0644)
 }

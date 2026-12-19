@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/csv"
 	"fmt"
+	"image/png"
 	"io"
 	"net/http"
 	"os"
@@ -23,6 +24,9 @@ func (s *Server) handleBandwidth(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleGetPXESettings(w http.ResponseWriter, r *http.Request) {
 	pxe := s.store.GetPXESettings()
+	if pxe.DeployPIN != "" {
+		pxe.DeployPIN = "********"
+	}
 	_, customErr := os.Stat(filepath.Join(s.cfg.DataDir, "pxe-bg.png"))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"pxe":               pxe,
@@ -40,17 +44,37 @@ func (s *Server) handleUpdatePXESettings(w http.ResponseWriter, r *http.Request)
 		pxe.TimeoutSec = 8
 	}
 	pairs := map[string]string{
-		"pxe_menu_title":       pxe.MenuTitle,
-		"pxe_timeout_sec":      strconv.Itoa(pxe.TimeoutSec),
-		"pxe_default_item":     pxe.DefaultItem,
-		"pxe_theme":            pxe.Theme,
-		"pxe_deploy_pin":       pxe.DeployPIN,
+		"pxe_order":        pxe.Order,
+		"pxe_menu_title":   pxe.MenuTitle,
+		"pxe_timeout_sec":  strconv.Itoa(pxe.TimeoutSec),
+		"pxe_default_item": pxe.DefaultItem,
+		"pxe_theme":        pxe.Theme,
+
 		"pxe_kernel_args":      pxe.KernelArgs,
 		"pxe_show_quick_image": strconv.FormatBool(pxe.ShowQuickImage),
 		"pxe_show_capture":     strconv.FormatBool(pxe.ShowCapture),
 		"pxe_show_multicast":   strconv.FormatBool(pxe.ShowMulticast),
 		"pxe_show_diag":        strconv.FormatBool(pxe.ShowDiag),
 		"pxe_use_background":   strconv.FormatBool(pxe.UseBackground),
+	}
+	if !ipxe.ValidSettings(pxe) {
+		writeError(w, 400, "Invalid default, title, timeout or kernel arguments")
+		return
+	}
+	if pxe.DeployPIN == "" {
+		pairs["pxe_deploy_pin"] = ""
+	} else if pxe.DeployPIN != "********" {
+		if len(pxe.DeployPIN) < 6 || len(pxe.DeployPIN) > 72 {
+			writeError(w, 400, "PIN must be 6 to 72 bytes")
+			return
+		}
+		hash, err := HashPassword(pxe.DeployPIN)
+		if err != nil {
+			writeError(w, 400, "Invalid PIN")
+			return
+		}
+		pairs["pxe_deploy_pin"] = hash
+		pxe.DeployPIN = "********"
 	}
 	for k, v := range pairs {
 		if err := s.store.SetSetting(k, v); err != nil {
@@ -66,8 +90,8 @@ func (s *Server) handlePXEPreview(w http.ResponseWriter, r *http.Request) {
 	images, _ := s.store.ListImages()
 	mcasts, _ := s.store.ListActiveMulticastSessions()
 	script := ipxe.RenderScript(ipxe.BootContext{
-		ServerURL:    s.publicURLForRequest(r),
-		AgentToken:   s.cfg.AgentToken,
+		ServerURL: s.publicURLForRequest(r),
+
 		MAC:          "aa:bb:cc:dd:ee:ff",
 		Images:       images,
 		ActiveMcasts: mcasts,
@@ -78,9 +102,18 @@ func (s *Server) handlePXEPreview(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleIPXEBGUpload(w http.ResponseWriter, r *http.Request) {
 	defer r.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<20))
 	if err != nil || len(data) < 8 || !bytes.HasPrefix(data, []byte{0x89, 'P', 'N', 'G'}) {
 		writeError(w, http.StatusBadRequest, "valid PNG image up to 4MB required")
+		return
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width > 4096 || cfg.Height > 2160 {
+		writeError(w, 400, "Maximum PNG size is 4096 x 2160")
+		return
+	}
+	if _, err := png.Decode(bytes.NewReader(data)); err != nil {
+		writeError(w, 400, "Invalid PNG")
 		return
 	}
 	if err := os.MkdirAll(s.cfg.DataDir, 0o750); err != nil {
@@ -132,9 +165,6 @@ func (s *Server) handleRoomDeployAll(w http.ResponseWriter, r *http.Request) {
 	for _, h := range hosts {
 		if !h.Enabled {
 			continue
-		}
-		if existing, err := s.store.GetPendingTaskForHost(h.ID); err == nil && existing != nil {
-			_ = s.store.CancelTask(existing.ID)
 		}
 		if t, err := s.store.CreateTask("deploy", h.ID, &id, imageID, nil); err == nil {
 			queued++
@@ -410,9 +440,13 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	if req.Role == "" {
 		req.Role = "admin"
 	}
+	if req.Role != "admin" && req.Role != "viewer" {
+		writeError(w, 400, "Invalid role")
+		return
+	}
 	hash, err := HashPassword(req.Password)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeError(w, 400, "invalid password")
 		return
 	}
 	created, err := s.store.CreateUser(strings.TrimSpace(req.Username), hash, req.Role)
@@ -557,9 +591,6 @@ func (s *Server) handleBatchHosts(w http.ResponseWriter, r *http.Request) {
 			h, err := s.store.GetHost(hid)
 			if err != nil {
 				continue
-			}
-			if existing, err := s.store.GetPendingTaskForHost(h.ID); err == nil && existing != nil {
-				_ = s.store.CancelTask(existing.ID)
 			}
 			if t, err := s.store.CreateTask("deploy", h.ID, h.RoomID, req.ImageID, nil); err == nil {
 				affected++

@@ -84,7 +84,9 @@ for p in /sys/class/net/*; do
         '. + [{mac_address:$mac,interface_name:$iface,driver:$drv,link_speed_mbps:$spd,is_primary:$prim,last_carrier:$car}]')"
 done
 
-PAYLOAD="$(jq -n \
+BOARD=$(dmidecode -s baseboard-product-name 2>/dev/null | head -n1 || true)
+DISKS=$(lsblk -bdJ -o NAME,MODEL,SERIAL,SIZE,TYPE | jq '[.blockdevices[]|select(.type=="disk")|del(.type)]')
+PAYLOAD="$(jq -n --arg board "$BOARD" --argjson disks "$DISKS" \
     --arg name "${HOST_NAME}" \
     --argjson room "${ROOM_ID}" \
     --argjson img "${IMAGE_ID}" \
@@ -101,7 +103,7 @@ PAYLOAD="$(jq -n \
     --arg dmodel "${DISK_MODEL}" \
     --argjson dsize "${DISK_SIZE:-0}" \
     --argjson nics "${NICS_JSON}" \
-    '{name:$name,room_id:$room,image_id:$img,asset_tag:$tag,primary_mac:$mac,ip_address:$ip,arch:$arch,boot_mode:$boot,manufacturer:$mfg,product_name:$prod,serial_number:$serial,cpu_model:$cpu,ram_bytes:$ram,disk_model:$dmodel,disk_size_bytes:$dsize,nics:$nics}')"
+    '{board_model:$board,disks:$disks,name:$name,room_id:$room,image_id:$img,asset_tag:$tag,primary_mac:$mac,ip_address:$ip,arch:$arch,boot_mode:$boot,manufacturer:$mfg,product_name:$prod,serial_number:$serial,cpu_model:$cpu,ram_bytes:$ram,disk_model:$dmodel,disk_size_bytes:$dsize,nics:$nics}')"
 
 echo ""
 echo "Saving host registration..."

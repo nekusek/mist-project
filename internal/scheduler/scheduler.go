@@ -32,6 +32,7 @@ func (r *Runner) Start(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
+			_ = r.store.FailAbandoned(false)
 			r.tick(now)
 		}
 	}

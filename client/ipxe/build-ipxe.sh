@@ -9,8 +9,16 @@ JOBS="${JOBS:-$(nproc)}"
 mkdir -p "${OUT_DIR}" "${BUILD_DIR}"
 
 if [ ! -d "${BUILD_DIR}/ipxe" ]; then
-    git clone --depth=1 https://github.com/ipxe/ipxe.git "${BUILD_DIR}/ipxe"
+    git init "${BUILD_DIR}/ipxe"
+    git -C "${BUILD_DIR}/ipxe" remote add origin https://github.com/ipxe/ipxe.git
 fi
+
+IPXE_REF="${IPXE_REF:-486841fd375ae5c00b1afab2c68fec7b99a22709}"
+if ! git -C "${BUILD_DIR}/ipxe" cat-file -e "${IPXE_REF}^{commit}" 2>/dev/null; then
+    git -C "${BUILD_DIR}/ipxe" fetch --depth=1 origin "$IPXE_REF"
+fi
+git -C "${BUILD_DIR}/ipxe" checkout --detach "$IPXE_REF"
+export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1704067200}"
 
 cd "${BUILD_DIR}/ipxe/src"
 
@@ -37,8 +45,8 @@ make -j"${JOBS}" bin-x86_64-efi/snponly.efi EMBED="${SCRIPT_DIR}/chain.ipxe"
 make -j"${JOBS}" bin-x86_64-efi/ipxe.efi EMBED="${SCRIPT_DIR}/chain.ipxe"
 make -j"${JOBS}" bin-x86_64-pcbios/undionly.kpxe EMBED="${SCRIPT_DIR}/chain.ipxe"
 
-cp bin-x86_64-efi/snponly.efi "${OUT_DIR}/snponly.efi"
-cp bin-x86_64-efi/ipxe.efi "${OUT_DIR}/ipxe.efi"
-cp bin-x86_64-pcbios/undionly.kpxe "${OUT_DIR}/undionly.kpxe"
+install -m 0644 bin-x86_64-efi/snponly.efi "${OUT_DIR}/snponly.efi"
+install -m 0644 bin-x86_64-efi/ipxe.efi "${OUT_DIR}/ipxe.efi"
+install -m 0644 bin-x86_64-pcbios/undionly.kpxe "${OUT_DIR}/undionly.kpxe"
 
 echo "Built iPXE binaries in ${OUT_DIR}"

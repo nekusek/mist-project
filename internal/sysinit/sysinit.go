@@ -55,13 +55,13 @@ func RestartService(name string) error {
 func CheckHostServices(tftpDir string, activeMulticast bool) []models.ServiceStatus {
 	dnsmasqUp := IsServiceActive("dnsmasq")
 	tftpDetail := "TFTP dir ready"
-	if _, err := os.Stat(tftpDir); err != nil {
-		tftpDetail = "TFTP dir missing"
+	if _, err := os.Stat(tftpDir + "/mist.ipxe"); err != nil {
+		tftpDetail = "mist.ipxe missing"
 	}
 
 	mcastDetail := "idle"
 	if activeMulticast {
-		mcastDetail = "streaming"
+		mcastDetail = "session active"
 	}
 	if _, err := exec.LookPath("udp-sender"); err != nil {
 		mcastDetail = "udp-sender not found"
@@ -69,8 +69,8 @@ func CheckHostServices(tftpDir string, activeMulticast bool) []models.ServiceSta
 
 	return []models.ServiceStatus{
 		{Name: "http", Active: true, Detail: "API & Image Streamer"},
-		{Name: "proxydhcp", Active: dnsmasqUp, Detail: "dnsmasq ProxyDHCP"},
-		{Name: "tftp", Active: dnsmasqUp, Detail: tftpDetail},
+		{Name: "dnsmasq", Active: dnsmasqUp, Detail: "Local process"},
+		{Name: "boot files", Active: tftpDetail == "TFTP dir ready", Detail: tftpDetail},
 		{Name: "multicast", Active: activeMulticast, Detail: mcastDetail},
 	}
 }

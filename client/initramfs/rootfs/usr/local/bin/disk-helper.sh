@@ -1,17 +1,17 @@
 #!/bin/bash
 
 select_primary_disk() {
-    local dev tran rm_flag
-    for dev in /dev/nvme[0-9]n[0-9] /dev/sd[a-z] /dev/vd[a-z]; do
-        [ -b "${dev}" ] || continue
-        rm_flag="$(lsblk -dn -o RM "${dev}" 2>/dev/null | tr -d ' ')"
-        tran="$(lsblk -dn -o TRAN "${dev}" 2>/dev/null | tr -d ' ')"
-        [ "${rm_flag}" = "1" ] && continue
-        [ "${tran}" = "usb" ] && continue
-        echo "${dev}"
-        return 0
-    done
-    return 1
+    local -a candidates=()
+    local dev
+    while read -r dev; do
+        [[ $dev =~ ^/dev/(sd[a-z]+|vd[a-z]+|nvme[0-9]+n[0-9]+)$ && -b $dev ]] || continue
+        [[ $(lsblk -dnro RM "$dev") == 0 && $(lsblk -dnro RO "$dev") == 0 && $(lsblk -dnro TRAN "$dev") != usb ]] || continue
+        candidates+=("$dev")
+    done < <(lsblk -dnrpo NAME,TYPE | awk '$2=="disk"{print $1}')
+    if ((${#candidates[@]} != 1)); then echo "Expected exactly one writable fixed disk" >&2; return 1; fi
+    dev=${candidates[0]}
+    if lsblk -nrpo MOUNTPOINT "$dev" | grep -q '[^[:space:]]'; then echo "Disk is mounted" >&2; return 1; fi
+    echo "$dev"
 }
 
 part_dev() {
@@ -32,7 +32,8 @@ partclone_bin_for_fs() {
         xfs) echo "partclone.xfs" ;;
         vfat|fat32|fat16|msdos) echo "partclone.fat32" ;;
         exfat) echo "partclone.exfat" ;;
-        *) echo "partclone.dd" ;;
+        raw|swap) echo "dd" ;;
+        *) echo "Unsupported filesystem: $fs" >&2; return 1 ;;
     esac
 }
 
@@ -57,58 +58,53 @@ report_progress() {
         --arg err "${err_msg}" \
         '{status:$status,progress_percent:$pct,speed_bps:$speed,bytes_transferred:$transferred,bytes_total:$total,active_nic:$nic,active_mac:$mac,error_message:$err}')"
 
-    curl -fsS -X POST \
+    curl -fsS --max-time 10 -X POST \
         -H "Content-Type: application/json" \
         -H "X-Mist-Task-Token: ${MIST_TASK_TOKEN}" \
         -d "${payload}" \
-        "${MIST_SERVER}/api/v1/agent/tasks/${MIST_TASK_ID}/progress" >/dev/null 2>&1 || true
+        "${MIST_SERVER}/api/v1/agent/tasks/${MIST_TASK_ID}/progress" >/dev/null
+}
+
+heartbeat() {
+    curl -fsS --max-time 8 -X POST -H "X-Mist-Task-Token: $MIST_TASK_TOKEN" \
+      "$MIST_SERVER/api/v1/agent/tasks/$MIST_TASK_ID/heartbeat?ready=$1&speed=${MIST_LINK_SPEED:-0}"
+}
+
+wait_partition() {
+    [[ $MIST_TASK_TYPE == multicast_deploy ]] || return 0
+    local until_sec=$((SECONDS+MIST_MCAST_WAIT+30)) admitted
+    while ((SECONDS < until_sec)); do
+        admitted=$(heartbeat "$1" | jq -er .partition) || return 1
+        [[ $admitted == "$1" ]] && return 0
+        sleep 1
+    done
+    return 1
+}
+
+check_geometry() {
+    local size=$1 sector=$2 required=$3 table=$4 layout=$5
+    ((required>0 && size>=required)) || { echo "Target too small" >&2; return 1; }
+    [[ $layout == gpt || $layout == mbr ]] || return 1
+    [[ $layout == gpt ]] && grep -qx 'label: gpt' "$table" || { [[ $layout == mbr ]] && grep -qx 'label: dos' "$table"; } || return 1
+    grep -qx "sector-size: $sector" "$table" || { echo "Logical sector size mismatch" >&2; return 1; }
 }
 
 resize_last_partition() {
-    local disk="$1"
-    local layout="$2"
-
-    if [ "${layout}" = "gpt" ]; then
-        sgdisk -e "${disk}" >/dev/null 2>&1 || true
-    fi
-
-    local last_line last_part last_num last_fs
-    last_line="$(lsblk -lnpo NAME,FSTYPE "${disk}" | awk '$1 != "'"${disk}"'" && $2 ~ /^(ntfs|ext4|ext3|ext2|xfs|btrfs)$/ {line=$0} END {print line}')"
-    [ -z "${last_line}" ] && return 0
-
-    last_part="$(echo "${last_line}" | awk '{print $1}')"
-    last_fs="$(echo "${last_line}" | awk '{print $2}')"
-    last_num="$(echo "${last_part}" | grep -oE '[0-9]+$')"
-    [ -z "${last_num}" ] && return 0
-
-    echo "Expanding partition ${last_part} (${last_fs}) to fill ${disk}..."
-    parted -s "${disk}" resizepart "${last_num}" 100% || return 0
-    partprobe "${disk}" 2>/dev/null || true
-    udevadm settle --timeout=5 || true
-
-    case "${last_fs}" in
-        ntfs)
-            yes | ntfsresize -f "${last_part}" >/dev/null 2>&1 || true
-            ;;
-        ext2|ext3|ext4)
-            e2fsck -fy "${last_part}" >/dev/null 2>&1 || true
-            resize2fs "${last_part}" >/dev/null 2>&1 || true
-            ;;
-        xfs)
-            local mnt="/tmp/xfs_grow"
-            mkdir -p "${mnt}"
-            if mount "${last_part}" "${mnt}" 2>/dev/null; then
-                xfs_growfs "${mnt}" || true
-                umount "${mnt}"
-            fi
-            ;;
-        btrfs)
-            local mnt="/tmp/btrfs_grow"
-            mkdir -p "${mnt}"
-            if mount "${last_part}" "${mnt}" 2>/dev/null; then
-                btrfs filesystem resize max "${mnt}" || true
-                umount "${mnt}"
-            fi
-            ;;
+    local disk=$1 layout=$2 manifest=$3 last num fs
+    [[ $layout == gpt ]] || return 0
+    last=$(sfdisk -J "$disk" | jq -er '.partitiontable.partitions|max_by(.start+.size)|.node')
+    num=$(grep -oE '[0-9]+$' <<< "$last")
+    fs=$(jq -r --argjson n "$num" '.partitions[]|select(.number==$n and .resizable)|.filesystem' "$manifest")
+    case "$fs" in
+        ext2|ext3|ext4) e2fsck -fn "$last" || return 1 ;;
+        ntfs) ntfsresize --no-action "$last" || return 1 ;;
+        *) return 0 ;;
+    esac
+    parted -s "$disk" resizepart "$num" 100%
+    partprobe "$disk"
+    udevadm settle --timeout=10
+    case "$fs" in
+        ext*) resize2fs "$last" ;;
+        ntfs) ntfsresize --no-action "$last" && ntfsresize --no-progress-bar "$last" </dev/null ;;
     esac
 }

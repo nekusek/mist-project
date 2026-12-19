@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"flag"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -51,12 +53,12 @@ func runServer(configPath string) {
 	if err != nil {
 		log.Fatalf("load config: %v", err)
 	}
-	if configPath != "" {
-		if _, err := os.Stat(configPath); os.IsNotExist(err) {
-			_ = cfg.Save()
-		}
+	if err := cfg.Validate(); err != nil {
+		log.Fatal(err)
 	}
-
+	if err := cfg.Save(); err != nil {
+		log.Fatal(err)
+	}
 	store, err := db.Open(cfg.DBPath)
 	if err != nil {
 		log.Fatalf("open database: %v", err)
@@ -68,13 +70,31 @@ func runServer(configPath string) {
 		log.Fatalf("init storage: %v", err)
 	}
 
+	if err := cfg.WriteChain(); err != nil {
+		log.Fatal(err)
+	}
+	if pin := store.GetPXESettings().DeployPIN; pin != "" && !strings.HasPrefix(pin, "$2") {
+		hashed, err := api.HashPassword(pin)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err = store.SetSetting("pxe_deploy_pin", hashed); err != nil {
+			log.Fatal(err)
+		}
+	}
+	if err := store.FailAbandoned(true); err != nil {
+		log.Fatal(err)
+	}
 	hub := ws.NewHub()
 	mcast := multicast.NewManager(store, st, hub, cfg.McastBasePort)
+	mcast.DefaultInterface = cfg.McastIface
+	defer mcast.Shutdown()
 	upd := updater.New(cfg.GitHubRepo, Version)
 	srv := api.NewServer(cfg, store, st, mcast, hub, upd, Version)
 
 	schedCtx, schedCancel := context.WithCancel(context.Background())
 	defer schedCancel()
+	go srv.Metrics.Run(schedCtx, hub, cfg.McastIface)
 	go scheduler.New(store, mcast, hub).Start(schedCtx)
 
 	httpServer := &http.Server{
@@ -85,7 +105,13 @@ func runServer(configPath string) {
 
 	go func() {
 		log.Printf("Mist Project %s listening on %s", Version, cfg.ListenAddr)
-		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		var err error
+		if cfg.TLSCert != "" {
+			err = httpServer.ListenAndServeTLS(cfg.TLSCert, cfg.TLSKey)
+		} else {
+			err = httpServer.ListenAndServe()
+		}
+		if err != nil && err != http.ErrServerClosed {
 			log.Fatalf("http server: %v", err)
 		}
 	}()
@@ -135,6 +161,16 @@ func runResetPassword(configPath string, args []string) {
 	}
 	defer store.Close()
 
+	if args[1] == "-" {
+		password, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		if err != nil {
+			log.Fatal("Cannot read password")
+		}
+		args[1] = strings.TrimRight(password, "\r\n")
+	}
+	if len(args[1]) < 8 {
+		log.Fatal("Password must have at least eight characters")
+	}
 	hash, err := api.HashPassword(args[1])
 	if err != nil {
 		log.Fatalf("hash password: %v", err)

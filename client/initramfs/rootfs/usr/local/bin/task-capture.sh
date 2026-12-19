@@ -1,8 +1,8 @@
 #!/bin/bash
-set -euo pipefail
+set -Eeuo pipefail
 source /usr/local/bin/disk-helper.sh
 
-trap 'report_progress "failed" 0 0 0 0 "capture aborted"' ERR
+trap 'report_progress failed 0 0 0 0 "Capture failed at line $LINENO" || true' ERR
 
 DISK="$(select_primary_disk)"
 if [ -z "${DISK}" ]; then
@@ -11,7 +11,8 @@ if [ -z "${DISK}" ]; then
 fi
 
 DISK_SIZE="$(lsblk -bdn -o SIZE "${DISK}" | tr -d ' ')"
-LAYOUT="$(blkid -o value -s PTTYPE "${DISK}" 2>/dev/null || echo "gpt")"
+LAYOUT="$(lsblk -dnro PTTYPE "$DISK")"
+[[ $LAYOUT == gpt || $LAYOUT == dos ]]
 [ "${LAYOUT}" = "dos" ] && LAYOUT="mbr"
 
 report_progress "active" 1 0 0 "${DISK_SIZE}"
@@ -19,13 +20,13 @@ report_progress "active" 1 0 0 "${DISK_SIZE}"
 sfdisk --dump "${DISK}" > /tmp/partition_table.sfdisk
 curl -fsS -X PUT \
     -H "X-Mist-Task-Token: ${MIST_TASK_TOKEN}" \
-    --data-binary @/tmp/partition_table.sfdisk \
+    --upload-file /tmp/partition_table.sfdisk \
     "${MIST_SERVER}/api/v1/stream/capture/${MIST_IMAGE_SLUG}/partition_table.sfdisk" >/dev/null
 
 dd if="${DISK}" of=/tmp/mbr_backup.bin bs=1M count=1 status=none
 curl -fsS -X PUT \
     -H "X-Mist-Task-Token: ${MIST_TASK_TOKEN}" \
-    --data-binary @/tmp/mbr_backup.bin \
+    --upload-file /tmp/mbr_backup.bin \
     "${MIST_SERVER}/api/v1/stream/capture/${MIST_IMAGE_SLUG}/mbr_backup.bin" >/dev/null
 
 PARTS_LIST="$(lsblk -lnpo NAME,TYPE "${DISK}" | awk '$2 == "part" {print $1}')"
@@ -39,13 +40,10 @@ while IFS= read -r PDEV; do
     PNUM="$(echo "${PDEV}" | grep -oE '[0-9]+$')"
     FSTYPE="$(lsblk -dn -o FSTYPE "${PDEV}" 2>/dev/null | tr -d ' ')"
     PSIZE="$(lsblk -bdn -o SIZE "${PDEV}" 2>/dev/null | tr -d ' ')"
-    LABEL="$(lsblk -dn -o LABEL "${PDEV}" 2>/dev/null | xargs || true)"
+    LABEL="$(lsblk -dn -o LABEL "$PDEV")"
 
-    if [ "${FSTYPE}" = "swap" ] || [ -z "${FSTYPE}" ]; then
-        continue
-    fi
-
-    PC_BIN="$(partclone_bin_for_fs "${FSTYPE}")"
+    FSTYPE=${FSTYPE:-raw}
+        PC_BIN="$(partclone_bin_for_fs "${FSTYPE}")"
     OUT_FILE="p${PNUM}.partclone.zst"
     PCT=$((IDX * 90 / TOTAL_PARTS))
 
@@ -53,16 +51,14 @@ while IFS= read -r PDEV; do
     report_progress "active" "${PCT}" 0 0 "${DISK_SIZE}"
 
     ZLVL="${MIST_ZSTD_LEVEL:-3}"
-    if [ "${PC_BIN}" = "partclone.dd" ]; then
-        RESP="$(partclone.dd -s "${PDEV}" -o - -q 2>/dev/null | zstd -T0 -"${ZLVL}" -q | curl -fsS -X PUT -H "X-Mist-Task-Token: ${MIST_TASK_TOKEN}" --data-binary @- "${MIST_SERVER}/api/v1/stream/capture/${MIST_IMAGE_SLUG}/${OUT_FILE}")"
-    else
-        RESP="$(${PC_BIN} -c -s "${PDEV}" -q 2>/dev/null | zstd -T0 -"${ZLVL}" -q | curl -fsS -X PUT -H "X-Mist-Task-Token: ${MIST_TASK_TOKEN}" --data-binary @- "${MIST_SERVER}/api/v1/stream/capture/${MIST_IMAGE_SLUG}/${OUT_FILE}")"
-    fi
-    COMP_BYTES="$(echo "${RESP}" | jq -r '.bytes // 0')"
+    clone=("$PC_BIN" -c -s "$PDEV" -o - -q)
+    if [[ $PC_BIN == dd ]]; then clone=(dd if="$PDEV" bs=1M status=none); fi
+    RESP=$("${clone[@]}" | zstd -T2 -"$ZLVL" -q -c | curl -fsS --connect-timeout 10 --speed-time 90 --speed-limit 1 -H "X-Mist-Task-Token: $MIST_TASK_TOKEN" --upload-file - "$MIST_SERVER/api/v1/stream/capture/$MIST_IMAGE_SLUG/$OUT_FILE")
+        COMP_BYTES="$(echo "${RESP}" | jq -r '.bytes // 0')"
 
     RESIZABLE=false
     case "${FSTYPE,,}" in
-        ntfs|ext2|ext3|ext4|xfs|btrfs) RESIZABLE=true ;;
+        ext2|ext3|ext4|ntfs) RESIZABLE=true ;;
     esac
 
     PARTS_JSON="$(echo "${PARTS_JSON}" | jq \
@@ -80,9 +76,10 @@ done <<< "${PARTS_LIST}"
 MANIFEST="$(jq -n \
     --arg layout "${LAYOUT}" \
     --arg disk "${DISK}" \
+    --argjson sector "$(blockdev --getss "$DISK")" \
     --argjson dsize "${DISK_SIZE:-0}" \
     --argjson parts "${PARTS_JSON}" \
-    '{schema_version:1,disk_layout:$layout,source_disk:$disk,disk_size_bytes:$dsize,compression:"zstd",partitions:$parts}')"
+    '{schema_version:1,sector_size:$sector,disk_layout:$layout,source_disk:$disk,disk_size_bytes:$dsize,compression:"zstd",partitions:$parts}')"
 
 curl -fsS -X POST \
     -H "Content-Type: application/json" \

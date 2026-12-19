@@ -2,6 +2,8 @@ package db
 
 import (
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"strings"
 
 	"github.com/mist-project/mist/internal/models"
@@ -12,7 +14,7 @@ const hostSelectCols = `
 	h.image_id, h.arch, h.boot_mode, h.manufacturer, h.product_name, h.serial_number,
 	h.cpu_model, h.ram_bytes, h.disk_model, h.disk_size_bytes,
 	h.notes, h.asset_tag, h.enabled, h.ad_join, h.ad_domain, h.ad_ou, h.hostname_changer,
-	h.last_seen_at, h.created_at, h.updated_at
+	h.last_seen_at, h.created_at, h.updated_at,h.board_model,h.disks_json
 `
 
 func (s *Store) ListHosts(roomID *int64) ([]models.Host, error) {
@@ -64,11 +66,10 @@ func (s *Store) GetHost(id int64) (*models.Host, error) {
 func (s *Store) FindHostByMAC(mac string) (*models.Host, error) {
 	norm := NormalizeMAC(mac)
 	var hostID int64
-	err := s.db.QueryRow(`SELECT id FROM hosts WHERE primary_mac = ?`, norm).Scan(&hostID)
-	if err == nil {
-		return s.GetHost(hostID)
+	if norm == "" {
+		return nil, errors.New("invalid MAC address")
 	}
-	err = s.db.QueryRow(`SELECT host_id FROM host_nics WHERE mac_address = ? LIMIT 1`, norm).Scan(&hostID)
+	err := s.db.QueryRow(`SELECT min(id) FROM (SELECT id FROM hosts WHERE primary_mac=? UNION SELECT host_id FROM host_nics WHERE mac_address=?) HAVING COUNT(*)=1`, norm, norm).Scan(&hostID)
 	if err != nil {
 		return nil, err
 	}
@@ -77,6 +78,14 @@ func (s *Store) FindHostByMAC(mac string) (*models.Host, error) {
 
 func (s *Store) CreateHost(h *models.Host) (*models.Host, error) {
 	mac := NormalizeMAC(h.PrimaryMAC)
+	if mac == "" {
+		return nil, errors.New("invalid primary MAC address")
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
 	arch := h.Arch
 	if arch == "" {
 		arch = "x86_64"
@@ -95,7 +104,7 @@ func (s *Store) CreateHost(h *models.Host) (*models.Host, error) {
 		hostChanger = 0
 	}
 
-	res, err := s.db.Exec(`
+	res, err := tx.Exec(`
 		INSERT INTO hosts (name, room_id, primary_mac, ip_address, image_id, arch, boot_mode,
 		                   manufacturer, product_name, serial_number, cpu_model, ram_bytes, disk_model, disk_size_bytes,
 		                   notes, asset_tag, enabled, ad_join, ad_domain, ad_ou, hostname_changer)
@@ -110,17 +119,26 @@ func (s *Store) CreateHost(h *models.Host) (*models.Host, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(h.NICs) > 0 {
-		_ = s.UpsertHostNICs(id, h.NICs)
-	} else {
-		_ = s.UpsertHostNICs(id, []models.HostNIC{{MACAddress: mac, IsPrimary: true}})
+	if err = saveNICs(tx, id, mac, h.NICs); err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
 	}
 	return s.GetHost(id)
 }
 
 func (s *Store) UpdateHost(id int64, h *models.Host) (*models.Host, error) {
 	mac := NormalizeMAC(h.PrimaryMAC)
-	_, err := s.db.Exec(`
+	if mac == "" {
+		return nil, errors.New("invalid primary MAC address")
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	_, err = tx.Exec(`
 		UPDATE hosts
 		SET name = ?, room_id = ?, primary_mac = ?, ip_address = ?, image_id = ?, arch = ?, boot_mode = ?,
 		    manufacturer = ?, product_name = ?, serial_number = ?, cpu_model = ?, ram_bytes = ?,
@@ -135,16 +153,25 @@ func (s *Store) UpdateHost(id int64, h *models.Host) (*models.Host, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(h.NICs) > 0 {
-		_ = s.UpsertHostNICs(id, h.NICs)
+	if err = saveNICs(tx, id, mac, h.NICs); err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
 	}
 	return s.GetHost(id)
 }
 
-func (s *Store) UpdateHostInventory(id int64, ip, arch, bootMode, mfg, product, serial, cpu string, ram int64, diskModel string, diskSize int64, nics []models.HostNIC) error {
-	_, err := s.db.Exec(`
+func (s *Store) UpdateHostInventory(id int64, ip, arch, bootMode, mfg, product, serial, cpu string, ram int64, diskModel string, diskSize int64, nics []models.HostNIC, board string, disks []models.Disk) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	data, _ := json.Marshal(disks)
+	_, err = tx.Exec(`
 		UPDATE hosts
-		SET ip_address = COALESCE(NULLIF(?, ''), ip_address),
+		SET board_model=coalesce(nullif(?,''),board_model), disks_json=coalesce(nullif(?,'null'),disks_json),ip_address = COALESCE(NULLIF(?, ''), ip_address),
 		    arch = COALESCE(NULLIF(?, ''), arch),
 		    boot_mode = COALESCE(NULLIF(?, ''), boot_mode),
 		    manufacturer = COALESCE(NULLIF(?, ''), manufacturer),
@@ -157,14 +184,18 @@ func (s *Store) UpdateHostInventory(id int64, ip, arch, bootMode, mfg, product, 
 		    last_seen_at = CURRENT_TIMESTAMP,
 		    updated_at = CURRENT_TIMESTAMP
 		WHERE id = ?
-	`, ip, arch, bootMode, mfg, product, serial, cpu, ram, ram, diskModel, diskSize, diskSize, id)
+	`, board, string(data), ip, arch, bootMode, mfg, product, serial, cpu, ram, ram, diskModel, diskSize, diskSize, id)
 	if err != nil {
 		return err
 	}
-	if len(nics) > 0 {
-		return s.UpsertHostNICs(id, nics)
+	var mac string
+	if err := tx.QueryRow("SELECT primary_mac FROM hosts WHERE id=?", id).Scan(&mac); err != nil {
+		return err
 	}
-	return nil
+	if err := saveNICs(tx, id, mac, nics); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) TouchHostSeen(id int64, ip string) {
@@ -212,14 +243,33 @@ func (s *Store) ListHostNICs(hostID int64) ([]models.HostNIC, error) {
 	return nics, rows.Err()
 }
 
-func (s *Store) UpsertHostNICs(hostID int64, nics []models.HostNIC) error {
+func saveNICs(tx *sql.Tx, hostID int64, primary string, nics []models.HostNIC) error {
+	found := false
+	for _, n := range nics {
+		if NormalizeMAC(n.MACAddress) == primary {
+			found = true
+		}
+	}
+	if !found {
+		nics = append(nics, models.HostNIC{MACAddress: primary, IsPrimary: true})
+	}
+	if _, err := tx.Exec("UPDATE host_nics SET is_primary=0 WHERE host_id=?", hostID); err != nil {
+		return err
+	}
 	for _, n := range nics {
 		mac := NormalizeMAC(n.MACAddress)
 		if mac == "" {
-			continue
+			return errors.New("invalid NIC MAC address")
 		}
-		_, err := s.db.Exec(`
-			INSERT INTO host_nics (host_id, mac_address, interface_name, link_speed_mbps, driver, is_primary, last_carrier)
+		var conflict bool
+		if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM hosts WHERE primary_mac=? AND id!=? UNION SELECT 1 FROM host_nics WHERE mac_address=? AND host_id!=?)`, mac, hostID, mac, hostID).Scan(&conflict); err != nil {
+			return err
+		}
+		if conflict {
+			return errors.New("MAC belongs to a different host")
+		}
+		_, err := tx.Exec(`
+            INSERT INTO host_nics (host_id, mac_address, interface_name, link_speed_mbps, driver, is_primary, last_carrier)
 			VALUES (?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(host_id, mac_address) DO UPDATE SET
 				interface_name = COALESCE(NULLIF(excluded.interface_name, ''), host_nics.interface_name),
@@ -227,7 +277,7 @@ func (s *Store) UpsertHostNICs(hostID int64, nics []models.HostNIC) error {
 				driver = COALESCE(NULLIF(excluded.driver, ''), host_nics.driver),
 				is_primary = excluded.is_primary,
 				last_carrier = excluded.last_carrier
-		`, hostID, mac, n.InterfaceName, n.LinkSpeedMbps, n.Driver, boolToInt(n.IsPrimary), boolToInt(n.LastCarrier))
+		`, hostID, mac, n.InterfaceName, n.LinkSpeedMbps, n.Driver, boolToInt(mac == primary), boolToInt(n.LastCarrier))
 		if err != nil {
 			return err
 		}
@@ -243,15 +293,19 @@ func scanHost(rs rowScanner) (*models.Host, error) {
 	var h models.Host
 	var roomID, imageID sql.NullInt64
 	var lastSeen sql.NullTime
+	var disks string
 	var enabled, adJoin, hostChanger int
 	err := rs.Scan(
 		&h.ID, &h.Name, &roomID, &h.RoomName, &h.PrimaryMAC, &h.IPAddress,
 		&imageID, &h.Arch, &h.BootMode, &h.Manufacturer, &h.ProductName, &h.SerialNumber,
 		&h.CPUModel, &h.RAMBytes, &h.DiskModel, &h.DiskSizeBytes,
 		&h.Notes, &h.AssetTag, &enabled, &adJoin, &h.ADDomain, &h.ADOU, &hostChanger,
-		&lastSeen, &h.CreatedAt, &h.UpdatedAt,
+		&lastSeen, &h.CreatedAt, &h.UpdatedAt, &h.BoardModel, &disks,
 	)
 	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal([]byte(disks), &h.Disks); err != nil {
 		return nil, err
 	}
 	h.Enabled = enabled == 1

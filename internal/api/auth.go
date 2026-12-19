@@ -21,6 +21,7 @@ type ctxKey string
 const userCtxKey ctxKey = "mist_user"
 
 type sessionClaims struct {
+	Binding  string `json:"binding,omitempty"`
 	UserID   int64  `json:"uid"`
 	Username string `json:"usr"`
 	Role     string `json:"role"`
@@ -84,12 +85,12 @@ func (s *Server) requireAdmin(next http.Handler) http.Handler {
 			writeError(w, http.StatusUnauthorized, "authentication required")
 			return
 		}
-		claims, err := verifySession(s.cfg.JWTSecret, c.Value)
+		claims, err := s.validSession(c.Value)
 		if err != nil {
 			writeError(w, http.StatusUnauthorized, "invalid or expired session")
 			return
 		}
-		if claims.Role != "admin" {
+		if claims.Role != "admin" && !(claims.Role == "viewer" && r.Method == "GET" && !strings.HasSuffix(r.URL.Path, "/users")) {
 			writeError(w, http.StatusForbidden, "admin access required")
 			return
 		}
@@ -103,4 +104,20 @@ func currentUsername(r *http.Request) string {
 		return v
 	}
 	return "admin"
+}
+
+func sessionBinding(hash string) string {
+	digest := sha256.Sum256([]byte(hash))
+	return base64.RawURLEncoding.EncodeToString(digest[:])
+}
+func (s *Server) validSession(token string) (*sessionClaims, error) {
+	claims, err := verifySession(s.cfg.JWTSecret, token)
+	if err != nil {
+		return nil, err
+	}
+	u, err := s.store.GetUserByID(claims.UserID)
+	if err != nil || u.Username != claims.Username || u.Role != claims.Role || claims.Binding != sessionBinding(u.PasswordHash) {
+		return nil, errors.New("session invalidated")
+	}
+	return claims, nil
 }

@@ -77,12 +77,6 @@ func (s *Store) CreateImage(img *models.Image) (*models.Image, error) {
 		zstdLevel = 3
 	}
 	manifestStr := "{}"
-	if img.Manifest != nil {
-		if b, err := json.Marshal(img.Manifest); err == nil {
-			manifestStr = string(b)
-		}
-	}
-
 	res, err := s.db.Exec(`
 		INSERT INTO images (name, slug, os_type, disk_layout, image_type, resizable, is_protected, is_enabled, zstd_level, compression, description, manifest_json)
 		VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
@@ -122,12 +116,17 @@ func (s *Store) UpdateImageManifest(id int64, manifest *models.ImageManifest, si
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`
+	res, err := s.db.Exec(`
 		UPDATE images
 		SET disk_layout = ?, size_bytes = ?, compressed_bytes = ?, manifest_json = ?,
 		    captured_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
-		WHERE id = ?
-	`, manifest.DiskLayout, sizeBytes, compressedBytes, string(b), id)
+		WHERE id = ? AND is_protected=0 AND is_enabled=1 AND EXISTS(SELECT 1 FROM tasks WHERE id=? AND image_id=images.id AND type='capture' AND status='active')
+    `, manifest.DiskLayout, sizeBytes, compressedBytes, string(b), id, manifest.Generation)
+	if err == nil {
+		if n, _ := res.RowsAffected(); n != 1 {
+			return sql.ErrNoRows
+		}
+	}
 	return err
 }
 

@@ -1,5 +1,6 @@
 #!/bin/sh
 [ -z "$1" ] && exit 1
+: "${interface:?missing interface}"
 
 case "$1" in
     deconfig)
@@ -8,7 +9,7 @@ case "$1" in
         ;;
     renew|bound)
         ip addr flush dev "$interface"
-        ip addr add "${ip}/${mask}" dev "$interface"
+        ip addr add "${ip:?}/${mask:?}" dev "$interface"
         if [ -n "${router}" ]; then
             ip route del default dev "$interface" 2>/dev/null || true
             for gw in ${router}; do

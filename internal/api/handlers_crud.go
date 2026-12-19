@@ -21,7 +21,7 @@ func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 
 	var user *models.User
 	if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" {
-		if claims, err := verifySession(s.cfg.JWTSecret, c.Value); err == nil {
+		if claims, err := s.validSession(c.Value); err == nil {
 			if u, err := s.store.GetUserByID(claims.UserID); err == nil {
 				user = u
 			}
@@ -66,7 +66,7 @@ func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	user, err := s.store.CreateUser(req.Username, hash, "admin")
+	user, err := s.store.CreateInitialAdmin(req.Username, hash)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -103,14 +103,14 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 		Path:     "/",
 		MaxAge:   -1,
 		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
+		SameSite: http.SameSiteStrictMode, Secure: strings.HasPrefix(s.publicURLForRequest(nil), "https://"),
 	})
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (s *Server) setSessionCookie(w http.ResponseWriter, user *models.User) {
 	token, err := signSession(s.cfg.JWTSecret, sessionClaims{
-		UserID:   user.ID,
+		UserID: user.ID, Binding: sessionBinding(user.PasswordHash),
 		Username: user.Username,
 		Role:     user.Role,
 		Exp:      time.Now().Add(24 * time.Hour).Unix(),
@@ -124,7 +124,7 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, user *models.User) {
 		Path:     "/",
 		MaxAge:   86400,
 		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
+		SameSite: http.SameSiteStrictMode, Secure: strings.HasPrefix(s.publicURLForRequest(nil), "https://"),
 	})
 }
 
@@ -143,11 +143,12 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"version":           s.version,
-		"counts":            map[string]int{"rooms": len(rooms), "hosts": len(hosts), "images": len(images), "active_tasks": activeTasks, "active_multicast": s.mcast.ActiveCount()},
-		"services":          sysinit.CheckHostServices(s.cfg.TFTPDir, s.mcast.ActiveCount() > 0),
-		"disk":              storage.GetDiskUsage(s.cfg.ImagesDir),
-		"recent_tasks":      tasks,
+		"version":            s.version,
+		"metrics":            s.Metrics.Snapshot(),
+		"counts":             map[string]int{"rooms": len(rooms), "hosts": len(hosts), "images": len(images), "active_tasks": activeTasks, "active_multicast": s.mcast.ActiveCount()},
+		"services":           sysinit.CheckHostServices(s.cfg.TFTPDir, s.mcast.ActiveCount() > 0),
+		"disk":               storage.GetDiskUsage(s.cfg.ImagesDir),
+		"recent_tasks":       tasks,
 		"multicast_sessions": mcasts,
 	})
 }
@@ -167,12 +168,14 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	delete(settings, "pxe_deploy_pin")
+	delete(settings, "update_lock")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"settings":           settings,
 		"multicast_defaults": s.store.GetMulticastDefaults(s.cfg.McastIface),
-		"public_url":         s.cfg.PublicURL,
-		"agent_token":        s.cfg.AgentToken,
-		"github_repo":        s.cfg.GitHubRepo,
+		"public_url":         s.publicURLForRequest(r),
+
+		"github_repo": s.cfg.GitHubRepo,
 	})
 }
 
@@ -183,14 +186,24 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for k, v := range req {
-		if k == "public_url" && v != "" {
-			s.cfg.PublicURL = strings.TrimRight(v, "/")
-			_ = s.cfg.Save()
+		if k == "public_url" {
+			if err := s.setPublicURL(v); err != nil {
+				writeError(w, 400, err.Error())
+				return
+			}
 			continue
 		}
-		if k == "mcast_interface" {
-			s.cfg.McastIface = v
-			_ = s.cfg.Save()
+		switch k {
+		case "mcast_interface", "mcast_max_bitrate", "mcast_ttl", "mcast_min_receivers", "mcast_max_wait_sec":
+		case "max_active_tasks":
+			n, e := strconv.Atoi(v)
+			if e != nil || n < 1 || n > 1000 {
+				writeError(w, 400, "Invalid active task limit")
+				return
+			}
+		default:
+			writeError(w, 400, "Unsupported setting")
+			return
 		}
 		if err := s.store.SetSetting(k, v); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
@@ -314,6 +327,8 @@ func (s *Server) handleRoomMulticast(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ImageID      int64  `json:"image_id"`
 		Interface    string `json:"interface"`
+		Name         string `json:"name"`
+		Port         int    `json:"port"`
 		McastAddr    string `json:"mcast_addr"`
 		MinReceivers int    `json:"min_receivers"`
 		MaxWaitSec   int    `json:"max_wait_sec"`
@@ -333,15 +348,19 @@ func (s *Server) handleRoomMulticast(w http.ResponseWriter, r *http.Request) {
 	}
 
 	hosts, _ := s.store.ListHosts(&id)
-	if req.MinReceivers <= 0 && len(hosts) > 0 {
-		req.MinReceivers = len(hosts)
+	if req.MinReceivers <= 0 {
+		for _, h := range hosts {
+			if h.Enabled {
+				req.MinReceivers++
+			}
+		}
 	}
 
 	ms, err := s.mcast.StartSession(multicast.StartRequest{
-		RoomID:       &id,
-		ImageID:      imageID,
-		Interface:    req.Interface,
-		McastAddr:    req.McastAddr,
+		RoomID:    &id,
+		ImageID:   imageID,
+		Interface: req.Interface,
+		McastAddr: req.McastAddr, Name: req.Name, Port: req.Port, Wake: req.WakeHosts,
 		MinReceivers: req.MinReceivers,
 		MaxWaitSec:   req.MaxWaitSec,
 		MaxBitrate:   req.MaxBitrate,
@@ -352,11 +371,7 @@ func (s *Server) handleRoomMulticast(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.WakeHosts {
-		for _, h := range hosts {
-			_ = wol.Send(h.PrimaryMAC, room.BroadcastIP)
-		}
-	}
+	s.store.AddAuditLog(currentUsername(r), "start_multicast", ms.Name, ms.ImageName, r.RemoteAddr)
 	writeJSON(w, http.StatusCreated, ms)
 }
 
@@ -396,9 +411,14 @@ func (s *Server) handleUpdateHost(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid host id")
 		return
 	}
-	var h models.Host
+	existing, err := s.store.GetHost(id)
+	if err != nil {
+		writeError(w, 404, "Host missing")
+		return
+	}
+	h := *existing
 	if err := decodeJSON(r, &h); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+		writeError(w, 400, "Invalid host")
 		return
 	}
 	updated, err := s.store.UpdateHost(id, &h)
@@ -487,10 +507,6 @@ func (s *Server) handleHostTask(taskType string) http.HandlerFunc {
 			return
 		}
 
-		if existing, err := s.store.GetPendingTaskForHost(host.ID); err == nil && existing != nil {
-			_ = s.store.CancelTask(existing.ID)
-		}
-
 		task, err := s.store.CreateTask(taskType, host.ID, host.RoomID, imageID, nil)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
@@ -573,7 +589,7 @@ func (s *Server) handleDeleteImage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "image is protected; disable protection before deleting")
 		return
 	}
-	_ = s.storage.DeleteImageDir(img.Slug)
+
 	if err := s.store.DeleteImage(id); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -627,6 +643,7 @@ func (s *Server) handleStartMulticast(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.store.AddAuditLog(currentUsername(r), "start_multicast", ms.Name, ms.ImageName, r.RemoteAddr)
 	writeJSON(w, http.StatusCreated, ms)
 }
 
@@ -641,4 +658,20 @@ func (s *Server) handleCancelMulticast(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) setPublicURL(v string) error {
+	s.cfgMu.Lock()
+	defer s.cfgMu.Unlock()
+	cfg := *s.cfg
+	cfg.PublicURL = strings.TrimRight(v, "/")
+	if err := cfg.WriteChain(); err != nil {
+		return err
+	}
+	if err := cfg.Save(); err != nil {
+		_ = s.cfg.WriteChain()
+		return err
+	}
+	s.cfg.PublicURL = cfg.PublicURL
+	return nil
 }

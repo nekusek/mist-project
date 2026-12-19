@@ -5,6 +5,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"net"
 	"os"
 	"path/filepath"
 	"sort"
@@ -86,10 +87,18 @@ func (s *Store) migrate() error {
 		if err != nil {
 			return err
 		}
-		if _, err := s.db.Exec(string(raw)); err != nil {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(string(raw)); err == nil {
+			_, err = tx.Exec("INSERT INTO schema_migrations(version) VALUES (?)", ver)
+		}
+		if err != nil {
+			tx.Rollback()
 			return fmt.Errorf("migration %s failed: %w", name, err)
 		}
-		if _, err := s.db.Exec(`INSERT OR IGNORE INTO schema_migrations (version) VALUES (?)`, ver); err != nil {
+		if err = tx.Commit(); err != nil {
 			return err
 		}
 	}
@@ -99,5 +108,12 @@ func (s *Store) migrate() error {
 func NormalizeMAC(mac string) string {
 	clean := strings.ToLower(strings.TrimSpace(mac))
 	clean = strings.ReplaceAll(clean, "-", ":")
-	return clean
+	if len(clean) == 20 {
+		clean = strings.TrimPrefix(clean, "01:")
+	}
+	hw, err := net.ParseMAC(clean)
+	if err != nil || len(hw) != 6 || hw[0]&1 != 0 || hw.String() == "00:00:00:00:00:00" {
+		return ""
+	}
+	return hw.String()
 }

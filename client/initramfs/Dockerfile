@@ -1,4 +1,4 @@
-FROM alpine:3.21 AS builder
+FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2
 
 RUN apk add --no-cache \
     alpine-base \
@@ -30,16 +30,17 @@ RUN apk add --no-cache \
     lsblk \
     partclone \
     udpcast \
-    git
+    sfdisk \
+    coreutils \
+    linux-firmware-rtl_nic linux-firmware-realtek linux-firmware-bnx2 \
+    linux-firmware-bnx2x linux-firmware-e100 linux-firmware-tigon
 
-RUN git clone --depth=1 https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git /tmp/fw && \
-    mkdir -p /lib/firmware/intel && \
-    for dir in rtl_nic bnx2 bnx2x tigon e100 realtek; do \
-        if [ -d "/tmp/fw/${dir}" ]; then cp -a "/tmp/fw/${dir}" /lib/firmware/; fi; \
-    done && \
-    if [ -d "/tmp/fw/intel/ice" ]; then cp -a "/tmp/fw/intel/ice" /lib/firmware/intel/; fi && \
-    find /lib/firmware -type f ! -name '*.zst' -exec zstd --rm -q -9 {} + && \
-    rm -rf /tmp/fw /var/cache/apk/* /usr/share/doc /usr/share/man
+RUN set -eu; for revision in 2 3; do \
+      file="/lib/firmware/rtl_nic/rtl8126a-$revision.fw"; \
+      test -s "$file" || zstd -t "$file.zst"; \
+    done; \
+    for cmd in sfdisk blockdev partclone.ext4 partclone.ntfs partclone.fat32 partclone.btrfs partclone.xfs udp-receiver udhcpc udevd; do command -v "$cmd"; done; \
+    rm -rf /var/cache/apk/* /usr/share/doc /usr/share/man
 
 COPY rootfs/ /
-RUN chmod +x /init /usr/local/bin/*.sh
+RUN chmod +x /init /usr/local/bin/*.sh /usr/local/bin/udhcpc.script

@@ -117,3 +117,14 @@ func (s *Store) GetMulticastDefaults(fallbackIface string) models.MulticastDefau
 		TTL:          ttl,
 	}
 }
+
+func (s *Store) CreateInitialAdmin(username, hash string) (*models.User, error) {
+	res, err := s.db.Exec(`INSERT INTO users(username,password_hash,role) SELECT ?,?,'admin' WHERE NOT EXISTS(SELECT 1 FROM users)`, username, hash)
+	if err != nil {
+		return nil, err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return nil, errors.New("admin already configured")
+	}
+	return s.GetUserByUsername(username)
+}

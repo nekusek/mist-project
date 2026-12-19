@@ -1,25 +1,19 @@
 #!ipxe
-
-:retry_dhcp
-dhcp || goto retry_dhcp_wait
-goto net_ok
-
-:retry_dhcp_wait
-echo DHCP failed, waiting 3s for link negotiation...
-sleep 3
-goto retry_dhcp
-
-:net_ok
+set attempts:int32 0
+:network
+inc attempts
+dhcp || goto retry
 isset ${proxydhcp/next-server} && set mist_ip ${proxydhcp/next-server} || set mist_ip ${next-server}
-
-echo Mist Project iPXE (${platform}/${buildarch}) -> ${mist_ip} [MAC: ${netX/mac}]
-chain --autofree http://${mist_ip}:80/api/v1/ipxe/boot?mac=${netX/mac}&bootif=${netX/mac}&arch=${buildarch}&mode=${platform} || goto try_8080
-goto boot_failed
-
-:try_8080
-chain --autofree http://${mist_ip}:8080/api/v1/ipxe/boot?mac=${netX/mac}&bootif=${netX/mac}&arch=${buildarch}&mode=${platform} || goto boot_failed
-
-:boot_failed
-echo Failed to contact Mist server at http://${mist_ip} (ports 80 and 8080)
+isset ${mist_ip} || goto retry
+echo Mist Project  ${platform}/${buildarch}  ${netX/mac}  ${netX/ip}
+chain --autofree tftp://${mist_ip}/mist.ipxe && exit ||
+chain --autofree http://${mist_ip}/api/v1/ipxe/boot?mac=${netX/mac}&bootif=${netX/mac}&arch=${buildarch}&mode=${platform} && exit ||
+:retry
+iseq ${attempts} 4 && goto failed ||
+echo Waiting for network or Mist boot service...
+sleep 3
+goto network
+:failed
+echo Check DHCP next-server, TFTP mist.ipxe and HTTP reachability.
 sleep 5
-goto retry_dhcp
+exit 1
