@@ -18,3 +18,5 @@ client/initramfs/build/
 client/ipxe/build/
 .env
 .DS_Store
+
+client/out/

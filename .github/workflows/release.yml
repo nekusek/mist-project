@@ -23,8 +23,8 @@ jobs:
         run: npm ci && npm run build
       - uses: actions/setup-go@v5
         with:
-          go-version: "1.24"
-      - run: go mod tidy
+          go-version: "1.26.12"
+      - run: go mod verify
       - name: Build static mist-server binaries
         run: |
           mkdir -p dist-release
