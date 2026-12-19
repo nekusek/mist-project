@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, ChevronRight, Disc, Lock, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Disc, ShieldCheck, Lock, Pencil, Plus, Trash2 } from "lucide-react";
 import { api } from "../api/client";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { Modal } from "../components/Modal";
@@ -158,6 +158,7 @@ export function Images({ images, onRefresh, onNotify }: Props) {
                     </div>
                   )}
                   <div className="flex items-center gap-1">
+                    {img.captured_at&&<button title="Verify image integrity" className="p-1.5 text-teal-600" onClick={async()=>{onNotify("Checking image files…","info");try{const result=await api.verifyImage(img.id);onNotify(result.sha256?"SHA256 checks passed":"Sizes match. Legacy image has no recorded hashes.",result.sha256?"success":"info")}catch(e){onNotify(String(e),"error")}}}><ShieldCheck size={16}/></button>}
                     <button onClick={() => openEdit(img)} className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
                       <Pencil className="w-4 h-4" />
                     </button>
@@ -240,11 +241,11 @@ export function Images({ images, onRefresh, onNotify }: Props) {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium mb-1">Image Type (FOG)</label>
+              <label className="block text-xs font-medium mb-1">Image type</label>
               <select value={imageType} onChange={(e) => setImageType(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
                 <option value="single_disk_resizable">Single Disk - Resizable</option>
                 <option value="single_disk_non_resizable">Single Disk - Fixed</option>
-                <option value="all_disks">Multiple Partition Image</option>
+                {imageType==="all_disks"&&<option value="all_disks">Legacy definition · single disk only</option>}
               </select>
             </div>
             <div>
@@ -280,7 +281,7 @@ export function Images({ images, onRefresh, onNotify }: Props) {
       <ConfirmModal
         open={!!confirmImg}
         title={`Delete ${confirmImg?.name ?? ""}`}
-        message="Permanently delete this disk image definition and all captured .partclone.zst files from disk?"
+        message="Remove this definition and its task history? Image files will be retained on the server."
         onCancel={() => setConfirmImg(null)}
         onConfirm={async () => {
           if (!confirmImg) return;

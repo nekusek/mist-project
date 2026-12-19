@@ -1,3 +1,4 @@
+import {NetworkCheck,ReceiverStatus} from "../components/MulticastStatus";
 import { useState } from "react";
 import { Ban, Radio, Trash2 } from "lucide-react";
 import { api } from "../api/client";
@@ -26,8 +27,9 @@ export function Tasks({ tasks, multicasts, onRefresh, onNotify }: Props) {
       <div className="space-y-3">
         <div className="flex items-center gap-2">
           <Radio className="w-4 h-4 text-sky-500" />
-          <h2 className="text-xl font-bold tracking-tight">Multicast Sessions (udp-sender)</h2>
+          <h2 className="text-xl font-bold tracking-tight">Multicast sessions</h2>
         </div>
+        <NetworkCheck/>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {multicasts.map((m) => (
             <div
@@ -37,7 +39,7 @@ export function Tasks({ tasks, multicasts, onRefresh, onNotify }: Props) {
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="font-semibold text-sm">
-                    Session #{m.id} — {m.room_name || "Custom Group"}
+                    {m.name || "Session"} #{m.id} · {m.room_name || "Custom Group"}
                   </div>
                   <div className="text-xs text-slate-500">
                     Image: {m.image_name} • {m.mcast_addr}:{m.port} ({m.interface_name || "auto"}, TTL {m.ttl})
@@ -77,6 +79,7 @@ export function Tasks({ tasks, multicasts, onRefresh, onNotify }: Props) {
                 <span>Speed: {formatSpeed(m.speed_bps)}</span>
                 <span>{m.progress_percent.toFixed(1)}%</span>
               </div>
+              <ReceiverStatus session={m}/>
               {m.error_message && <p className="text-xs text-rose-500">{m.error_message}</p>}
             </div>
           ))}

@@ -3,10 +3,11 @@ import { Download, FileDown, FileUp, FolderInput, Network, Pencil, Plus, Power, 
 import { api } from "../api/client";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { Modal } from "../components/Modal";
-import type { DiskImage, Host, NotifyFn, Room, Snapin, Task } from "../types";
+import type { NetInterfaceInfo, MulticastDefaults, DiskImage, Host, NotifyFn, Room, Snapin, Task } from "../types";
 import { formatBytes, statusColor } from "../utils/format";
 
 interface Props {
+  interfaces:NetInterfaceInfo[];defaults:MulticastDefaults|null;
   hosts: Host[];
   rooms: Room[];
   images: DiskImage[];
@@ -16,7 +17,10 @@ interface Props {
   onNotify: NotifyFn;
 }
 
-export function Hosts({ hosts, rooms, images, snapins, tasks, onRefresh, onNotify }: Props) {
+export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks, onRefresh, onNotify }: Props) {
+  const [multi,setMulti]=useState(false);
+  const [sort,setSort]=useState("name");
+  const [page,setPage]=useState(0);
   const [filterRoom, setFilterRoom] = useState<string>("");
   const [search, setSearch] = useState("");
   const [selectedIDs, setSelectedIDs] = useState<number[]>([]);
@@ -49,7 +53,7 @@ export function Hosts({ hosts, rooms, images, snapins, tasks, onRefresh, onNotif
   const [batchWake, setBatchWake] = useState(true);
 
   const [csvModal, setCsvModal] = useState(false);
-  const [csvText, setCsvText] = useState("name,mac,room\nlab101-pc01,aa:bb:cc:dd:ee:01,Lab 101");
+  const [csvText, setCsvText] = useState("name,mac,room\n");
   const [csvRoomID, setCsvRoomID] = useState("");
 
   const [confirmState, setConfirmState] = useState<{ title: string; message: string; onConfirm: () => Promise<void> } | null>(null);
@@ -65,13 +69,17 @@ export function Hosts({ hosts, rooms, images, snapins, tasks, onRefresh, onNotif
     if (!q) return true;
     return (
       h.name.toLowerCase().includes(q) ||
-      h.primary_mac.toLowerCase().includes(q) ||
+      h.primary_mac.toLowerCase().includes(q) || h.nics?.some(n=>n.mac_address.includes(q.replaceAll("-",":"))) ||
       (h.ip_address || "").toLowerCase().includes(q) ||
       (h.asset_tag || "").toLowerCase().includes(q) ||
       (h.product_name || "").toLowerCase().includes(q)
     );
   });
 
+  filtered.sort((a,b)=>sort==="seen"?(b.last_seen_at??"").localeCompare(a.last_seen_at??""):sort==="room"?(a.room_name??"").localeCompare(b.room_name??""):a.name.localeCompare(b.name,undefined,{numeric:true}));
+  const pages=Math.max(1,Math.ceil(filtered.length/25));
+  const index=Math.min(page,pages-1);
+  useEffect(()=>{setPage(0);setSelectedIDs([])},[search,filterRoom]);
   const allSelected = filtered.length > 0 && filtered.every((h) => selectedIDs.includes(h.id));
   const toggleSelectAll = () => {
     if (allSelected) {
@@ -193,6 +201,8 @@ export function Hosts({ hosts, rooms, images, snapins, tasks, onRefresh, onNotif
 
   return (
     <div className="space-y-4">
+      <div className="flex items-center justify-between"><h1 className="text-xl font-semibold">Workstations · {filtered.length}</h1>
+      <select aria-label="Sort workstations" value={sort} onChange={e=>setSort(e.target.value)} className="text-xs bg-transparent"><option value="name">Name</option><option value="room">Room</option><option value="seen">Recently seen</option></select></div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <input
@@ -265,6 +275,7 @@ export function Hosts({ hosts, rooms, images, snapins, tasks, onRefresh, onNotif
             >
               <Download className="w-3.5 h-3.5" /> Deploy Selected
             </button>
+            <button className="px-3 py-1.5 bg-teal-700 text-white rounded-lg" onClick={()=>setMulti(true)}>Multicast</button>
             <button
               onClick={() => {
                 setBatchRoomID(rooms[0] ? String(rooms[0].id) : "");
@@ -311,7 +322,7 @@ export function Hosts({ hosts, rooms, images, snapins, tasks, onRefresh, onNotif
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-            {filtered.map((h) => (
+            {filtered.slice(index*25,index*25+25).map((h) => (
               <tr
                 key={h.id}
                 onClick={() => { setInspecting(h); setInspectTab("hw"); }}
@@ -428,6 +439,33 @@ export function Hosts({ hosts, rooms, images, snapins, tasks, onRefresh, onNotif
         </table>
       </div>
 
+      {pages>1&&<div className="flex gap-4 justify-end"><button className="disabled:opacity-40" disabled={!index} onClick={()=>setPage(index-1)}>Previous</button>{index+1} / {pages}<button className="disabled:opacity-40" disabled={index>=pages-1} onClick={()=>setPage(index+1)}>Next</button></div>}
+      <Modal title="Multicast deployment" open={multi} onClose={()=>setMulti(false)}>
+       <form className="grid gap-3 text-xs" onSubmit={async e=>{
+        e.preventDefault();
+        const fields=Object.fromEntries(new FormData(e.currentTarget));
+        try{
+         await api.startMulticast({...fields,host_ids:selectedIDs,wake_hosts:!!fields.wake_hosts,image_id:Number(fields.image_id),port:Number(fields.port),min_receivers:Number(fields.min_receivers),max_wait_sec:Number(fields.max_wait_sec),ttl:Number(fields.ttl)});
+         setMulti(false);setSelectedIDs([]);onRefresh();onNotify("Multicast session created")
+        }catch(e){onNotify(String(e),"error")}
+       }}>
+        <label>Session name<input className="field" name="name" required maxLength={100}/></label>
+        <label>Image<select name="image_id" required className="field"><option value="">Select a captured image</option>{images.filter(i=>i.captured_at&&i.is_enabled).map(i=><option key={i.id} value={i.id}>{i.name}</option>)}</select></label>
+        <div className="grid grid-cols-2 gap-3">
+          <label>Interface<select name="interface" className="field" defaultValue={defaults?.interface}><option value="">Auto</option>{interfaces.map(n=><option key={n.name}>{n.name}</option>)}</select></label>
+          <label>Multicast group<input className="field" name="mcast_addr" defaultValue="239.10.10.10"/></label>
+          <label>Base port<input className="field" type="number" step={2} min={1024} name="port" placeholder="Auto"/></label>
+          <label>Minimum clients<input className="field" type="number" min={1} required name="min_receivers" defaultValue={selectedIDs.length} max={selectedIDs.length}/></label>
+          <label>Wait (seconds)<input className="field" type="number" min={10} max={3600} name="max_wait_sec" defaultValue={defaults?.max_wait_sec??120}/></label>
+          <label>TTL<input className="field" type="number" min={1} max={255} name="ttl" defaultValue={defaults?.ttl??1}/></label>
+        </div>
+        <label>Bitrate limit<input className="field" name="max_bitrate" placeholder="Unlimited" defaultValue={defaults?.max_bitrate}/></label>
+        <label><input type="checkbox" name="wake_hosts" defaultChecked/> Send Wake-on-LAN</label>
+        <div className="max-h-24 overflow-auto">{hosts.filter(h=>selectedIDs.includes(h.id)).map(h=>h.name).join(", ")}</div>
+        <label><input type="checkbox" required/> Overwrite disks on {selectedIDs.length} selected workstations</label>
+        <button className="bg-indigo-600 text-white rounded-lg py-2">Start multicast</button>
+       </form>
+      </Modal>
       {inspecting && (
         <div className="fixed inset-0 z-40 flex justify-end bg-slate-950/50 backdrop-blur-xs" onClick={() => setInspecting(null)}>
           <div
@@ -453,7 +491,7 @@ export function Hosts({ hosts, rooms, images, snapins, tasks, onRefresh, onNotif
                     inspectTab === t ? "bg-indigo-600 text-white" : "text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                   }`}
                 >
-                  {t === "hw" ? "Hardware" : t === "nics" ? "Dual-NIC" : t === "snapins" ? "Snapins" : "AD & Tasks"}
+                  {t === "hw" ? "Hardware" : t === "nics" ? "Dual-NIC" : t === "snapins" ? "Snapins" : "Policy & Tasks"}
                 </button>
               ))}
             </div>
@@ -462,7 +500,9 @@ export function Hosts({ hosts, rooms, images, snapins, tasks, onRefresh, onNotif
               <div className="space-y-3 text-xs">
                 {[
                   ["Manufacturer", inspecting.manufacturer || "—"],
-                  ["Product / Board", inspecting.product_name || "—"],
+                  ["Product", inspecting.product_name || "—"],
+                  ["Motherboard", inspecting.board_model || "—"],
+                  ...(inspecting.disks??[]).map(d=>[d.name,[d.model,d.serial,formatBytes(d.size)].filter(Boolean).join(" · ")]),
                   ["Serial Number", inspecting.serial_number || "—"],
                   ["CPU", inspecting.cpu_model || "—"],
                   ["RAM", inspecting.ram_bytes > 0 ? formatBytes(inspecting.ram_bytes) : "—"],
@@ -550,13 +590,14 @@ export function Hosts({ hosts, rooms, images, snapins, tasks, onRefresh, onNotif
 
             {inspectTab === "domain" && (
               <div className="space-y-4 text-xs">
+                <p>Policy records only. Applying these settings requires an installed OS agent.</p>
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Hostname Changer</span>
+                    <span className="text-slate-500">Requested hostname change</span>
                     <span className="font-semibold">{inspecting.hostname_changer ? "Enabled" : "Disabled"}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Active Directory Join</span>
+                    <span className="text-slate-500">Requested domain join</span>
                     <span className="font-semibold">{inspecting.ad_join ? inspecting.ad_domain : "Disabled"}</span>
                   </div>
                   {inspecting.ad_ou && (
@@ -659,11 +700,11 @@ export function Hosts({ hosts, rooms, images, snapins, tasks, onRefresh, onNotif
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2.5">
             <label className="flex items-center gap-2 text-xs font-medium">
               <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
-              Host Enabled (included in batch room deployments)
+              Host enabled for deployment
             </label>
             <label className="flex items-center gap-2 text-xs font-medium">
               <input type="checkbox" checked={hostnameChanger} onChange={(e) => setHostnameChanger(e.target.checked)} />
-              FOG-style Hostname Changer metadata
+              FOG-style Requested hostname change metadata
             </label>
             <label className="flex items-center gap-2 text-xs font-medium">
               <input type="checkbox" checked={adJoin} onChange={(e) => setADJoin(e.target.checked)} />
@@ -712,7 +753,8 @@ export function Hosts({ hosts, rooms, images, snapins, tasks, onRefresh, onNotif
       >
         <form onSubmit={submitTask} className="space-y-3">
           <div>
-            <label className="block text-xs font-medium mb-1">Target Image</label>
+            <label className="flex items-center gap-2 text-sm mb-3"><input type="checkbox" required />{taskModal?.mode === "deploy" ? "Overwrite the target disk on this workstation" : "Publish a new capture of this workstation"}</label>
+            <label className="block text-xs font-medium mb-1">Image</label>
             <select required value={taskImageID} onChange={(e) => setTaskImageID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
               {images.map((i) => (
                 <option key={i.id} value={i.id}>{i.name}{i.is_protected ? " (Protected)" : ""}</option>
@@ -778,6 +820,8 @@ export function Hosts({ hosts, rooms, images, snapins, tasks, onRefresh, onNotif
                 <input type="checkbox" checked={batchWake} onChange={(e) => setBatchWake(e.target.checked)} />
                 Wake selected hosts via WoL
               </label>
+              <p>{hosts.filter(h=>selectedIDs.includes(h.id)).map(h=>h.name).join(", ")}</p>
+              <label className="flex items-center gap-2 text-sm"><input required type="checkbox" />Overwrite the disks on these workstations</label>
             </>
           ) : (
             <div>

@@ -35,6 +35,8 @@ export interface HostNIC {
 }
 
 export interface Host {
+  board_model:string;
+  disks?:{name:string;model:string;serial:string;size:number}[];
   id: number;
   name: string;
   room_id: number | null;
@@ -102,6 +104,8 @@ export interface DiskImage {
 }
 
 export interface Task {
+  ready_partition:number;
+  link_speed_mbps:number;
   id: number;
   type: "deploy" | "capture" | "multicast_deploy";
   host_id: number;
@@ -124,6 +128,11 @@ export interface Task {
 }
 
 export interface MulticastSession {
+  name:string;
+  bytes_total:number;
+  bytes_sent:number;
+  average_bps:number;
+  retransmissions:number|null;
   id: number;
   room_id: number | null;
   room_name?: string;
@@ -187,6 +196,7 @@ export interface AuditLog {
 }
 
 export interface PXESettings {
+  order?:string;
   menu_title: string;
   timeout_sec: number;
   default_item: string;
@@ -222,7 +232,10 @@ export interface DiskUsage {
   used_percent: number;
 }
 
+export interface Metrics { cpu: number | null; ram_total: number; ram_used: number; interface: string }
+export interface Diagnostics { installed:boolean; sender:string; origin:string; local_ip:boolean; igmp:string; interfaces:{name:string; up:boolean; carrier:string; speed:number; multicast:boolean; drops:number}[] }
 export interface DashboardData {
+  metrics: Metrics;
   version: string;
   counts: {
     rooms: number;
@@ -256,7 +269,7 @@ export interface SettingsResponse {
   settings: Record<string, string>;
   multicast_defaults: MulticastDefaults;
   public_url: string;
-  agent_token: string;
+
   github_repo: string;
 }
 
@@ -270,6 +283,6 @@ export interface ReleaseInfo {
 }
 
 export interface WSEvent {
-  type: "task_update" | "multicast_update" | "host_seen";
+  type: "task_update" | "multicast_update" | "host_seen" | "sample";
   payload: unknown;
 }

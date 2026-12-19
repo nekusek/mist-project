@@ -3,7 +3,7 @@ import {
   Activity,
   CalendarClock,
   CheckCircle2,
-  Cloud,
+  PanelLeft, Menu, X,
   Disc,
   Info,
   LayoutDashboard,
@@ -37,7 +37,7 @@ import type {
   AuditLog,
   AuthState,
   BandwidthPoint,
-  DashboardData,
+  DashboardData, Metrics,
   DiskImage,
   Host,
   MulticastDefaults,
@@ -56,6 +56,9 @@ type Tab = "dashboard" | "rooms" | "hosts" | "images" | "snapins" | "tasks" | "s
 export function App() {
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [tab, setTab] = useState<Tab>("dashboard");
+  const [compact, setCompact] = useState(localStorage.getItem("mist_nav")==="compact");
+  const [menu, setMenu] = useState(false);
+  const [jump,setJump]=useState<{tab:Tab;name:string}|null>(null);
   const [globalQuery, setGlobalQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [dark, setDark] = useState(() => {
@@ -153,24 +156,24 @@ export function App() {
   }, [auth?.authenticated, refreshAll]);
 
   const handleWSEvent = useCallback((ev: WSEvent) => {
-    if (ev.type === "task_update") {
+    if(ev.type==="sample"){
+      const {metrics,point}=ev.payload as {metrics:Metrics;point:BandwidthPoint};
+      setDashboard(prev=>prev?{...prev,metrics}:prev);
+      setBandwidth(prev=>[...prev.slice(-59),point]);
+    } else if (ev.type === "task_update") {
       const updated = ev.payload as Task;
       setTasks((prev) => {
         const exists = prev.some((t) => t.id === updated.id);
         return exists ? prev.map((t) => (t.id === updated.id ? updated : t)) : [updated, ...prev];
       });
-      if (updated.speed_bps > 0) {
-        setBandwidth((prev) => [...prev.slice(-59), { ts: Math.floor(Date.now() / 1000), bps: updated.speed_bps }]);
-      }
+
     } else if (ev.type === "multicast_update") {
       const updated = ev.payload as MulticastSession;
       setMulticasts((prev) => {
         const exists = prev.some((m) => m.id === updated.id);
         return exists ? prev.map((m) => (m.id === updated.id ? updated : m)) : [updated, ...prev];
       });
-      if (updated.speed_bps > 0) {
-        setBandwidth((prev) => [...prev.slice(-59), { ts: Math.floor(Date.now() / 1000), bps: updated.speed_bps }]);
-      }
+
     } else if (ev.type === "host_seen") {
       const updated = ev.payload as Host;
       setHosts((prev) => {
@@ -232,23 +235,20 @@ export function App() {
   const q = globalQuery.trim().toLowerCase();
   const quickMatches = q
     ? [
-        ...hosts.filter((h) => h.name.toLowerCase().includes(q) || h.primary_mac.toLowerCase().includes(q)).slice(0, 4).map((h) => ({ label: `Host: ${h.name} (${h.primary_mac})`, tab: "hosts" as Tab })),
-        ...rooms.filter((r) => r.name.toLowerCase().includes(q)).slice(0, 3).map((r) => ({ label: `Room: ${r.name}`, tab: "rooms" as Tab })),
-        ...images.filter((i) => i.name.toLowerCase().includes(q)).slice(0, 3).map((i) => ({ label: `Image: ${i.name}`, tab: "images" as Tab })),
+        ...hosts.filter((h) => h.name.toLowerCase().includes(q) || h.primary_mac.includes(q) || h.nics?.some(n=>n.mac_address.includes(q.replaceAll("-",":"))) || h.ip_address.includes(q)).slice(0, 4).map((h) => ({ name:h.name, label: `Host: ${h.name} (${h.primary_mac})`, tab: "hosts" as Tab })),
+        ...rooms.filter((r) => r.name.toLowerCase().includes(q)).slice(0, 3).map((r) => ({ name:r.name, label: `Room: ${r.name}`, tab: "rooms" as Tab })),
+        ...images.filter((i) => i.name.toLowerCase().includes(q)).slice(0, 3).map((i) => ({ name:i.name, label: `Image: ${i.name}`, tab: "images" as Tab })),
       ]
     : [];
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-slate-50 dark:bg-[#070b14]">
-      <aside className="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0c1220] flex flex-col">
-        <div className="p-5 flex items-center gap-3 border-b border-slate-200 dark:border-slate-800/80">
-          <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-indigo-500 to-cyan-500 text-white flex items-center justify-center shadow-md shadow-indigo-500/20">
-            <Cloud className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="font-bold text-sm tracking-tight">Mist Project</div>
-            <div className="text-[11px] text-slate-500 font-mono">{auth.version} • FOG Core</div>
-          </div>
+    <div className={`console min-h-screen flex bg-slate-50 dark:bg-[#0a111c] ${compact?"compact":""} ${menu?"show-nav":""}`}>
+      {menu && <button className="lg:hidden fixed inset-0 z-30 bg-black/40" aria-label="Close navigation" onClick={()=>setMenu(false)}/>}
+      <aside className="mist-nav">
+        <div className="mist-brand">
+          <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#27c4b8"/><path d="M7 21V11l9 8 9-8v10M11 8l5 4 5-4" stroke="#092432" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"/></svg>
+          <strong>Mist</strong>
+          <button className="lg:hidden ml-auto" onClick={()=>setMenu(false)} aria-label="Close"><X size={17}/></button>
         </div>
 
         <nav className="flex-1 p-3 space-y-5 overflow-y-auto">
@@ -258,12 +258,12 @@ export function App() {
                 {group.title}
               </div>
               <div className="space-y-0.5 flex lg:block overflow-x-auto gap-1">
-                {group.items.map((item) => {
+                {group.items.filter(item=>item.id!=="settings"||auth.user?.role==="admin").map((item) => {
                   const active = tab === item.id;
                   return (
                     <button
                       key={item.id}
-                      onClick={() => setTab(item.id)}
+                      title={item.label} onClick={() => {setTab(item.id);setJump(null);setMenu(false)}}
                       className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition whitespace-nowrap cursor-pointer ${
                         active
                           ? "bg-indigo-600 text-white shadow-sm shadow-indigo-500/25"
@@ -292,7 +292,7 @@ export function App() {
             </span>
             <div className="leading-tight">
               <div className="font-semibold text-xs">{auth.user?.username}</div>
-              <div className="text-[10px] text-slate-500">Administrator</div>
+              <div className="text-[11px] text-slate-400 capitalize">{auth.user?.role}</div>
             </div>
           </div>
           <button
@@ -310,12 +310,15 @@ export function App() {
 
       <div className="flex-1 flex flex-col min-w-0">
         <header className="h-14 border-b border-slate-200 dark:border-slate-800/80 bg-white/80 dark:bg-[#0c1220]/80 backdrop-blur-md px-5 flex items-center justify-between gap-4 sticky top-0 z-30">
-          <div className="relative w-full max-w-md">
+          <button aria-label="Toggle navigation" className="hidden lg:block" onClick={()=>{localStorage.setItem("mist_nav",compact?"full":"compact");setCompact(!compact)}}><PanelLeft size={18}/></button>
+          <button aria-label="Open navigation" className="lg:hidden" onClick={()=>setMenu(true)}><Menu size={19}/></button>
+          <div className="relative w-full max-w-md mr-auto">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               ref={searchInputRef}
               value={globalQuery}
               onChange={(e) => setGlobalQuery(e.target.value)}
+              onKeyDown={e=>{if(e.key==="Escape")setGlobalQuery("");if(e.key==="Enter"&&quickMatches[0]){setJump(quickMatches[0]);setTab(quickMatches[0].tab);setGlobalQuery("")}}}
               placeholder="Jump to host, MAC, room, or image..."
               className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 pl-9 pr-14 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
@@ -327,7 +330,7 @@ export function App() {
                 {quickMatches.map((m, idx) => (
                   <button
                     key={idx}
-                    onClick={() => { setTab(m.tab); setGlobalQuery(""); }}
+                    onClick={() => { setTab(m.tab); setJump(m); setGlobalQuery(""); }}
                     className="w-full text-left px-3 py-2 text-xs hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                   >
                     {m.label}
@@ -345,9 +348,9 @@ export function App() {
             >
               <RefreshCw className="w-4 h-4" />
             </button>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-800 px-2.5 py-1 text-[11px] font-medium">
+            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-800 px-2.5 py-1 text-[11px] font-medium">
               <span className={`h-2 w-2 rounded-full ${wsConnected ? "bg-emerald-500" : "bg-amber-500"}`} />
-              {wsConnected ? "Live Stream" : "Reconnecting"}
+              {wsConnected ? "Connected" : "Reconnecting"}
             </span>
             <button
               onClick={() => setDark((d) => !d)}
@@ -359,7 +362,7 @@ export function App() {
           </div>
         </header>
 
-        <main className="flex-1 p-5 md:p-8 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-5 md:p-8 max-w-[1650px] w-full mx-auto">
           {toast && (
             <div
               className={`fixed bottom-5 right-5 z-50 flex items-center gap-2.5 rounded-xl border px-4 py-3 text-sm shadow-2xl backdrop-blur-md ${
@@ -381,6 +384,7 @@ export function App() {
             </div>
           )}
 
+          {jump?.tab===tab && <button className="mb-3 text-xs inline-flex gap-2 items-center" onClick={()=>setJump(null)}>Showing {jump.name} <X size={14}/></button>}
           {tab === "dashboard" && (
             <Dashboard
               data={dashboard}
@@ -389,12 +393,12 @@ export function App() {
               images={images}
               bandwidth={bandwidth}
               auditLogs={auditLogs}
-              onNavigate={(t) => setTab(t as Tab)}
+              onNavigate={(t) => {setJump(null);setTab(t as Tab)}}
             />
           )}
           {tab === "rooms" && (
             <Rooms
-              rooms={rooms}
+              rooms={jump?.tab==="rooms"?rooms.filter(r=>r.name===jump.name):rooms}
               images={images}
               interfaces={interfaces}
               mcastDefaults={mcastDefaults}
@@ -403,8 +407,8 @@ export function App() {
             />
           )}
           {tab === "hosts" && (
-            <Hosts
-              hosts={hosts}
+            <Hosts key={jump?.name ?? ""} interfaces={interfaces} defaults={mcastDefaults}
+              hosts={jump?.tab==="hosts"?hosts.filter(h=>h.name===jump.name):hosts}
               rooms={rooms}
               images={images}
               snapins={snapins}
@@ -413,7 +417,7 @@ export function App() {
               onNotify={notify}
             />
           )}
-          {tab === "images" && <Images images={images} onRefresh={refreshAll} onNotify={notify} />}
+          {tab === "images" && <Images images={jump?.tab==="images"?images.filter(i=>i.name===jump.name):images} onRefresh={refreshAll} onNotify={notify} />}
           {tab === "snapins" && <Snapins snapins={snapins} onRefresh={refreshAll} onNotify={notify} />}
           {tab === "tasks" && <Tasks tasks={tasks} multicasts={multicasts} onRefresh={refreshAll} onNotify={notify} />}
           {tab === "scheduler" && (

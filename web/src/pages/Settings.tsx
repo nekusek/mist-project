@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Copy, KeyRound, Plus, RefreshCw, Save, Sparkles, Trash2, Users } from "lucide-react";
+import { KeyRound, Plus, RefreshCw, Save, Sparkles, Trash2, Users } from "lucide-react";
 import { api } from "../api/client";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { Modal } from "../components/Modal";
@@ -26,6 +26,8 @@ export function Settings({ interfaces, onNotify }: Props) {
 
   const [users, setUsers] = useState<User[]>([]);
   const [userModal, setUserModal] = useState(false);
+  const [role,setRole]=useState("admin");
+  const [limit,setLimit]=useState("100");
   const [newUsername, setNewUsername] = useState("");
   const [newPassword, setNewPassword] = useState("");
 
@@ -35,7 +37,7 @@ export function Settings({ interfaces, onNotify }: Props) {
 
   const loadAll = async () => {
     const [res, us] = await Promise.all([api.settings(), api.listUsers()]);
-    setData(res);
+    setData(res);setLimit(res.settings.max_active_tasks || "100");
     setPublicURL(res.public_url);
     setMcastIface(res.multicast_defaults.interface);
     setMinReceivers(String(res.multicast_defaults.min_receivers));
@@ -53,7 +55,7 @@ export function Settings({ interfaces, onNotify }: Props) {
     e.preventDefault();
     try {
       await api.updateSettings({
-        public_url: publicURL,
+        public_url: publicURL, max_active_tasks:limit,
         mcast_interface: mcastIface,
         mcast_min_receivers: minReceivers,
         mcast_max_wait_sec: maxWaitSec,
@@ -138,25 +140,9 @@ export function Settings({ interfaces, onNotify }: Props) {
             </div>
           </div>
 
-          {data && (
-            <div>
-              <label className="block text-xs font-medium mb-1">PXE Agent Token</label>
-              <div className="flex gap-2">
-                <input readOnly value={data.agent_token} className="flex-1 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-3 py-2 text-xs font-mono text-slate-500" />
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard.writeText(data.agent_token);
-                    onNotify("Agent token copied");
-                  }}
-                  className="px-3 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  <Copy className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          )}
-
+          <label className="block text-xs">Maximum active unicast and capture jobs
+            <input className="field mt-1" value={limit} type="number" min={1} max={1000} required onChange={e=>setLimit(e.target.value)}/>
+          </label>
           <button type="submit" className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 text-sm font-medium cursor-pointer">
             <Save className="w-4 h-4" /> Save Settings
           </button>
@@ -232,6 +218,7 @@ export function Settings({ interfaces, onNotify }: Props) {
                   <span className="text-slate-500">Latest Release</span>
                   <span className="font-mono font-semibold">{release.latest_version}</span>
                 </div>
+                {release.release_notes&&<details><summary>Release notes</summary><p className="whitespace-pre-wrap mt-2">{release.release_notes}</p></details>}
                 {release.update_available ? (
                   <button
                     onClick={() => setConfirmUpdate(true)}
@@ -242,7 +229,7 @@ export function Settings({ interfaces, onNotify }: Props) {
                     {applying ? "Installing & Restarting..." : `Update to ${release.latest_version}`}
                   </button>
                 ) : (
-                  <p className="text-emerald-600 dark:text-emerald-400">You are running the latest version.</p>
+                  <p className="text-emerald-600 dark:text-emerald-400">{release.current_version==="dev"?"Development build. Automatic installation is disabled.":"No newer release available."}</p>
                 )}
               </div>
             ) : (
@@ -252,12 +239,12 @@ export function Settings({ interfaces, onNotify }: Props) {
         </div>
       </div>
 
-      <Modal title="Create Admin Account" open={userModal} onClose={() => setUserModal(false)}>
+      <Modal title="Create Account" open={userModal} onClose={() => setUserModal(false)}>
         <form
           onSubmit={async (e) => {
             e.preventDefault();
             try {
-              await api.createUser(newUsername, newPassword, "admin");
+              await api.createUser(newUsername, newPassword, role);
               onNotify(`User "${newUsername}" created`);
               setUserModal(false);
               void loadAll();
@@ -269,6 +256,7 @@ export function Settings({ interfaces, onNotify }: Props) {
         >
           <div>
             <label className="block text-xs font-medium mb-1">Username</label>
+            <select className="field mb-2" value={role} aria-label="Role" onChange={e=>setRole(e.target.value)}><option value="admin">Administrator</option><option value="viewer">Read only</option></select>
             <input required value={newUsername} onChange={(e) => setNewUsername(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
           </div>
           <div>

@@ -2,7 +2,7 @@ import type {
   AuditLog,
   AuthState,
   BandwidthPoint,
-  DashboardData,
+  DashboardData, Diagnostics,
   DiskImage,
   Host,
   MulticastSession,
@@ -102,10 +102,15 @@ export const api = {
     }),
   clearRoomTasks: (id: number) =>
     request<{ ok: boolean }>(`/api/v1/rooms/${id}/clear-tasks`, { method: "POST" }),
+  verifyImage: (id:number)=>request<{sha256:boolean}>(`/api/v1/images/${id}/verify`,{method:"POST"}),
+  diagnostics: ()=>request<Diagnostics>("/api/v1/multicast/diagnostics"),
+  receivers: (id:number)=>request<Task[]>(`/api/v1/multicast/${id}/clients`),
+  startMulticast: (data:Record<string,unknown>)=>request<MulticastSession>("/api/v1/multicast",{method:"POST",body:JSON.stringify(data)}),
   startRoomMulticast: (
     id: number,
     payload: {
       image_id: number;
+      name:string; port:number;
       interface: string;
       mcast_addr: string;
       min_receivers: number;

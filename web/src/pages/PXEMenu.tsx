@@ -21,6 +21,11 @@ export function PXEMenu({ onNotify }: Props) {
     show_diag: true,
     use_background: true,
   });
+  const labels:Record<string,string>={local:"Boot from local disk",quickreg:"Quick host registration",fullreg:"Full host registration",inventory:"Update hardware inventory",menu_deploy:"Quick image deploy",menu_capture:"Capture disk image",menu_multicast:"Join multicast session",diag:"Hardware diagnostics",netinfo:"Network diagnostics",disk:"Disk information",shell:"Troubleshooting shell",reboot:"Reboot",poweroff:"Power off"};
+  const order=pxe.order?pxe.order.split(","):Object.keys(labels);
+  const move=(i:number,offset:number)=>{
+    const next=[...order];[next[i],next[i+offset]]=[next[i+offset],next[i]];setPXE({...pxe,order:next.join(",")})
+  };
   const [customBG, setCustomBG] = useState(false);
   const [preview, setPreview] = useState("");
   const [bgVersion, setBgVersion] = useState(1);
@@ -39,7 +44,7 @@ export function PXEMenu({ onNotify }: Props) {
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await api.updatePXESettings(pxe);
+      await api.updatePXESettings(pxe);setPXE({...pxe,deploy_pin:pxe.deploy_pin?"********":""});
       const prev = await api.pxePreview();
       setPreview(prev.script);
       setBgVersion((v) => v + 1);
@@ -120,11 +125,11 @@ export function PXEMenu({ onNotify }: Props) {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium mb-1">Deploy / Capture PIN Lock</label>
+              <label className="block text-xs font-medium mb-1">Quick tasks PIN · 6+ characters</label>
               <input
                 value={pxe.deploy_pin}
                 onChange={(e) => setPXE({ ...pxe, deploy_pin: e.target.value })}
-                placeholder="Blank = unlocked"
+                type="password" autoComplete="new-password" placeholder="Blank disables quick tasks"
                 className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
               />
             </div>
@@ -133,7 +138,7 @@ export function PXEMenu({ onNotify }: Props) {
               <input
                 value={pxe.kernel_args}
                 onChange={(e) => setPXE({ ...pxe, kernel_args: e.target.value })}
-                placeholder="e.g. mist_debug=1"
+                placeholder="e.g. console=tty0"
                 className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
               />
             </div>
@@ -205,16 +210,14 @@ export function PXEMenu({ onNotify }: Props) {
             >
               <div className="space-y-1.5 bg-slate-950/75 p-4 rounded-lg border border-indigo-500/30 backdrop-blur-xs">
                 <div className="text-center font-bold text-sky-400 text-sm mb-2">{pxe.menu_title}</div>
-                <div className="text-slate-400 text-[11px] border-b border-slate-800 pb-1.5 mb-2">
-                  Host: Workstation | Lab: Lab 101 | MAC: aa:bb:cc:dd:ee:ff
-                </div>
-                <div className="bg-indigo-600/80 text-white px-2 py-0.5 rounded">Boot from Local Hard Drive</div>
-                <div className="px-2">Quick Host Registration (Auto)</div>
-                <div className="px-2">Full Host Registration & Lab Assignment</div>
-                {pxe.show_quick_image && <div className="px-2">Quick Image Deploy (Unicast) --&gt; {pxe.deploy_pin ? "🔒" : ""}</div>}
-                {pxe.show_capture && <div className="px-2">Capture Disk to Image --&gt; {pxe.deploy_pin ? "🔒" : ""}</div>}
-                {pxe.show_multicast && <div className="px-2">Join Active Multicast Session --&gt;</div>}
-                {pxe.show_diag && <div className="px-2">Hardware & Dual-NIC Diagnostics</div>}
+                {order.map((id,i)=>{
+                  const visible=({menu_deploy:pxe.show_quick_image&&!!pxe.deploy_pin,menu_capture:pxe.show_capture&&!!pxe.deploy_pin,menu_multicast:pxe.show_multicast&&!!pxe.deploy_pin,diag:pxe.show_diag} as Record<string,boolean>)[id]??true;
+                  return <div key={id} className={`px-2 py-0.5 flex gap-2 rounded ${id===pxe.default_item?"bg-indigo-600":""} ${visible?"":"opacity-50"}`}>
+                  <span className="mr-auto">{labels[id]}{visible?"":" · hidden"}</span>
+                  <button type="button" disabled={!i} aria-label={"Move up "+labels[id]} onClick={()=>move(i,-1)}>↑</button>
+                  <button type="button" disabled={i===order.length-1} aria-label={"Move down "+labels[id]} onClick={()=>move(i,1)}>↓</button>
+                  </div>
+                })}
               </div>
               <div className="text-[11px] text-slate-400 text-center">
                 Auto-booting "{pxe.default_item}" in {pxe.timeout_sec}s...

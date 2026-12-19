@@ -18,7 +18,7 @@ export function Snapins({ snapins, onRefresh, onNotify }: Props) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [runWith, setRunWith] = useState("powershell.exe");
-  const [runWithArgs, setRunWithArgs] = useState("-ExecutionPolicy Bypass -Command");
+  const [runWithArgs, setRunWithArgs] = useState("-Command");
   const [command, setCommand] = useState("");
   const [timeoutSec, setTimeoutSec] = useState(300);
   const [enabled, setEnabled] = useState(true);
@@ -28,7 +28,7 @@ export function Snapins({ snapins, onRefresh, onNotify }: Props) {
     setName("");
     setDescription("");
     setRunWith("powershell.exe");
-    setRunWithArgs("-ExecutionPolicy Bypass -Command");
+    setRunWithArgs("-Command");
     setCommand("");
     setTimeoutSec(300);
     setEnabled(true);
@@ -74,7 +74,7 @@ export function Snapins({ snapins, onRefresh, onNotify }: Props) {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4"><p className="text-sm text-amber-700 dark:text-amber-300">Definitions and assignments only. Executing snapins, renaming hosts and joining a domain require an enrolled OS agent, which is not included in this build.</p>
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-xl font-bold tracking-tight">Snapins & Post-Deploy Scripts</h2>

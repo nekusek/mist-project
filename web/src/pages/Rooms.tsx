@@ -23,6 +23,7 @@ export function Rooms({ rooms, images, interfaces, mcastDefaults, onRefresh, onN
   const [broadcastIP, setBroadcastIP] = useState("255.255.255.255");
   const [defaultImageID, setDefaultImageID] = useState<string>("");
 
+  const [sessionName,setSessionName]=useState("");const [port,setPort]=useState("");
   const [mcastRoom, setMcastRoom] = useState<Room | null>(null);
   const [mcastImageID, setMcastImageID] = useState<string>("");
   const [mcastIface, setMcastIface] = useState("");
@@ -84,7 +85,7 @@ export function Rooms({ rooms, images, interfaces, mcastDefaults, onRefresh, onN
   };
 
   const openMulticast = (r: Room) => {
-    setMcastRoom(r);
+    setMcastRoom(r);setSessionName(r.name);setPort("");
     setMcastImageID(r.default_image_id ? String(r.default_image_id) : images[0] ? String(images[0].id) : "");
     setMcastIface(mcastDefaults?.interface || interfaces[0]?.name || "");
     setMinReceivers(Math.max(r.host_count ?? 1, mcastDefaults?.min_receivers ?? 1));
@@ -99,7 +100,7 @@ export function Rooms({ rooms, images, interfaces, mcastDefaults, onRefresh, onN
     if (!mcastRoom) return;
     try {
       await api.startRoomMulticast(mcastRoom.id, {
-        image_id: Number(mcastImageID),
+        image_id: Number(mcastImageID), name:sessionName,port:Number(port),
         interface: mcastIface,
         mcast_addr: mcastAddr,
         min_receivers: Number(minReceivers),
@@ -304,6 +305,9 @@ export function Rooms({ rooms, images, interfaces, mcastDefaults, onRefresh, onN
 
       <Modal title={`Multicast Deploy — ${mcastRoom?.name ?? ""}`} open={!!mcastRoom} onClose={() => setMcastRoom(null)}>
         <form onSubmit={launchMulticast} className="space-y-3">
+          <div className="grid grid-cols-2 gap-3 text-xs"><label>Session name<input className="field" maxLength={100} required value={sessionName} onChange={e=>setSessionName(e.target.value)}/></label>
+          <label>UDP base port<input type="number" min={1024} step={2} placeholder="Automatic" className="field" value={port} onChange={e=>setPort(e.target.value)}/></label></div>
+          <p className="text-xs text-amber-700 dark:text-amber-300">Deploy overwrites the fixed disk of each participating workstation.</p>
           <div>
             <label className="block text-xs font-medium mb-1">Image</label>
             <select required value={mcastImageID} onChange={(e) => setMcastImageID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
