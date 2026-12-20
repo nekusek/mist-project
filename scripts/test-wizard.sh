@@ -180,3 +180,5 @@ sh "$tmp/network-test" Netplan
 grep -F 'addresses: [192.0.2.2]' "$tmp/etc/netplan/99-mist-ens18.yaml"
 sh "$tmp/network-test" NetworkManager
 grep -F 'ipv4.gateway 192.0.2.1 ipv4.dns 192.0.2.2' "$tmp/network.log"
+
+bash scripts/test-client.sh

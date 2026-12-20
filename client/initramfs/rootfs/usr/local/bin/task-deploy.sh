@@ -87,13 +87,14 @@ for ((i=0;i<count;i++)); do
     target=$(part_dev "$disk" "$num")
     [[ -b $target && $(blockdev --getsize64 "$target") == "$(jq -er ".partitions[$i].size_bytes" "$manifest")" ]]
     phase="restoring partition $num ($fs)"
-    restore=("$(partclone_bin_for_fs "$fs")" -r -s - -o "$target" -q)
-    if [[ ${restore[0]} == dd ]]; then restore=(dd of="$target" bs=1M conv=fsync status=none); fi
+    partclone_ui Deploy "$num" "$fs"
+    restore=("$(partclone_bin_for_fs "$fs")" -r -s - -o "$target" "${PC_UI[@]}")
+    if [[ ${restore[0]} == dd ]]; then restore=(dd of="$target" bs=1M conv=fsync status=progress); fi
     if ((i>0)); then wait_partition "$((i+1))"; fi
     report_progress active "$((done_bytes*100/total))" 0 "$done_bytes" "$total"
     echo "Restoring $file to $target ($fs)"
     if [[ $MIST_TASK_TYPE == multicast_deploy ]]; then
-        udp-receiver --nokbd --mcast-rdv-address "$MIST_MCAST_ADDR" --portbase "$MIST_MCAST_PORT" \
+        udp-receiver --nokbd --no-progress --mcast-rdv-address "$MIST_MCAST_ADDR" --portbase "$MIST_MCAST_PORT" \
           --ttl "$MIST_MCAST_TTL" --start-timeout "$MIST_MCAST_WAIT" --receive-timeout 90 \
           --interface "$MIST_ACTIVE_NIC" | zstd -dc | "${restore[@]}"
     else

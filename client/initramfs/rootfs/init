@@ -5,6 +5,9 @@ mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev
 exec </dev/console >/dev/console 2>&1
+# Partclone opens /dev/stderr for its ncurses screen. devtmpfs lacks this link.
+[[ -e /dev/stderr ]] || ln -s /proc/self/fd/2 /dev/stderr
+export TERM=linux
 mkdir -p /dev/pts /dev/shm /run /tmp /var/run
 mount -t devpts devpts /dev/pts
 mount -t tmpfs tmpfs /run
@@ -90,19 +93,15 @@ case "${MIST_TASK_TYPE}" in
             [[ $MIST_TASK_TYPE == capture ]] && job=capture
             setsid "/usr/local/bin/task-$job.sh" &
             worker=$!
-            (
-                while kill -0 "$worker" 2>/dev/null; do
-                    sleep 5
-                    if ! heartbeat 0 >/dev/null && ! heartbeat 0 >/dev/null; then
-                        echo "Task lease lost"
-                        kill -TERM -- "-$worker" 2>/dev/null
-                        exit
-                    fi
-                done
-            ) &
+            monitor_task "$worker" >/run/mist-stop &
             monitor=$!
             wait "$worker" || RC=$?
             kill "$monitor" 2>/dev/null || true
+            if [[ $RC == 143 && -s /run/mist-stop ]]; then
+                reason=$(cat /run/mist-stop)
+                printf '\033[0m\n%s\n' "$reason"
+                report_progress failed 0 0 0 0 "$reason" 2>/dev/null || true
+            fi
         else
             echo "Task claim denied"
             RC=1

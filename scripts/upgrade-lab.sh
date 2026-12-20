@@ -64,7 +64,7 @@ upgrade_lab() (
     bilingual=(b21ed14bd11f9cba3ab37c54be2e820529d83c99476c8ab63e7e3956c3580282
                d3649a1b61bf229dc222f0d719f58f44cc6cad428530de77e654451c5bd3f8df
                90def7fc23a7063354850b88efd151795e4b56cf4e0a3f142681008df512a89d)
-    # lab-9cd2b17 changed only the server compared with lab-042682e.
+    # lab-9cd2b17 and the original lab-6bd66fd share lab-042682e's initramfs.
     compact_server=0854f5d8c6341c7eeffba07d32a5baf26fec5747507c2faefaffdcdd60742593
     stopped=0 swapping=0 bin_stage='' boot_stage=''
     TMP_DIR=$(mktemp -d)
@@ -93,8 +93,8 @@ upgrade_lab() (
     step 'Checking the queue, multicast sessions and configuration' 'Sprawdzanie kolejki, sesji multicast i konfiguracji'
     "$candidate" -config "$config" check-lab-update ||
         die 'Check pending jobs and database.' 'Sprawdź oczekujące zadania i bazę danych.'
-    confirm "No PXE boots in progress? Back up and restart Mist with $LAB_TAG?" \
-        "Czy komputery zakończyły rozruch PXE? Wykonać kopię i zrestartować Mist z $LAB_TAG?"
+    confirm "No PXE boots in progress? Back up and restart Mist with $LAB_TAG + PXE update?" \
+        "Czy komputery zakończyły rozruch PXE? Wykonać kopię i zrestartować Mist z $LAB_TAG i aktualizacją PXE?"
     step 'Backing up files and SQLite' 'Tworzenie kopii plików i bazy SQLite'
     mkdir -p /var/backups
     backup=$(mktemp -d /var/backups/mist-XXXXXXXX)
@@ -122,7 +122,7 @@ upgrade_lab() (
     for _ in {1..15}; do
         if systemctl is-active --quiet mist && lab_health "$LAB_TAG" 2>/dev/null; then
             stopped=0
-            msg "Updated to $LAB_TAG. Reload the panel with Ctrl+F5." "Zaktualizowano do $LAB_TAG. Odśwież panel przez Ctrl+F5."
+            msg "Updated to $LAB_TAG + PXE. Boot clients again via PXE." "Zaktualizowano do $LAB_TAG + PXE. Uruchom klientów ponownie przez PXE."
             exit 0
         fi
         sleep 1

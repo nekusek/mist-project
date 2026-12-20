@@ -57,8 +57,9 @@ while IFS= read -r PDEV; do
     report_progress "active" "${PCT}" 0 0 "${DISK_SIZE}"
 
     ZLVL="${MIST_ZSTD_LEVEL:-3}"
-    clone=("$PC_BIN" -c -s "$PDEV" -o - -q)
-    if [[ $PC_BIN == dd ]]; then clone=(dd if="$PDEV" bs=1M status=none); fi
+    partclone_ui Capture "$PNUM" "$FSTYPE"
+    clone=("$PC_BIN" -c -s "$PDEV" -o - "${PC_UI[@]}")
+    if [[ $PC_BIN == dd ]]; then clone=(dd if="$PDEV" bs=1M status=progress); fi
     RESP=$("${clone[@]}" | zstd -T2 -"$ZLVL" -q -c | curl -fsS --connect-timeout 10 --speed-time 90 --speed-limit 1 -H "X-Mist-Task-Token: $MIST_TASK_TOKEN" --upload-file - "$MIST_SERVER/api/v1/stream/capture/$MIST_IMAGE_SLUG/$OUT_FILE")
     COMP_BYTES="$(echo "${RESP}" | jq -r '.bytes // 0')"
 

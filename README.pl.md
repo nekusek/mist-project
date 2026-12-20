@@ -61,7 +61,7 @@ Jeśli chcesz najpierw przejrzeć ustawienia bez wprowadzania zmian, przed insta
 2. **Pierwsze logowanie** — Zapisz jednorazowy kod z terminala. Otwórz adres panelu, zaloguj się danymi `mist` / `password`, podaj kod i ustaw nowe hasło.
 3. **Pierwszy rozruch** — W zakładce **Menu PXE** ustaw osobne hasło dla obsługi pracowni. Uruchom komputer wzorcowy z sieci i zarejestruj go. Przy zewnętrznym DHCP ustaw `next-server` na adres Mist. Dla UEFI x64 wybierz plik `snponly.efi`, a dla starszego BIOS-u `undionly.kpxe`.
 
-**Masz już Mist?** [Sprawdź obsługiwane wersje i sposób aktualizacji](deploy/docs/operations-pl.md#aktualizacja-z-lab-9cd2b17-lab-042682e-lab-30eb5e7-lub-lab-f6b1a61).
+**Masz już Mist?** [Sprawdź obsługiwane wersje i sposób aktualizacji](deploy/docs/operations-pl.md#aktualizacja-mist-i-klienta-pxe).
 
 ## Zgodność i dokumentacja
 

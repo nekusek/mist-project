@@ -80,7 +80,9 @@ sudo env MIST_ASSET_DIR="$PWD" MIST_NONINTERACTIVE=1 \
 
 Skrypt obsługuje gałęzie pakietowe Debian/Ubuntu, Alpine, Arch i rodziny RHEL/Fedora. Dostępność programu `udp-sender` zależy od repozytoriów dystrybucji. W razie braku zainstaluj sprawdzone udpcast z zaufanego repozytorium. Pakiet lokalny zawiera klienta udp-receiver, a serwer korzysta z narzędzia systemowego. Dla OpenRC użyj `rc-service mist status` oraz `rc-service mist-pxe status`. Nie wyłączaj SELinux. Sprawdź odmowy AVC i kontekst TFTP poleceniami `ausearch -m AVC -ts recent`, `ls -Zd` i `matchpathcon`. Nadaj lokalne reguły dotyczące tylko wybranych ścieżek i portów zgodnie z polityką szkoły. Instalator nie zmienia ACL sieci ani reguł firewalla.
 
-## Aktualizacja z lab-9cd2b17, lab-042682e, lab-30eb5e7 lub lab-f6b1a61
+## Aktualizacja Mist i klienta PXE
+
+Obsługiwane są niezmienione instalacje `lab-6bd66fd`, `lab-9cd2b17`, `lab-042682e`, `lab-30eb5e7` i `lab-f6b1a61`. Poprawka klienta PXE jest w instalatorze z gałęzi `main`. Samo archiwum wydania `lab-6bd66fd` zawiera starszego klienta. Po aktualizacji numer wersji serwera pozostaje taki sam.
 
 Aktualizator `--update` pobiera wydanie `lab-6bd66fd`. Zachowuje konta, adres IP, tryb DHCP i obrazy. Dla lokalnych kompilacji oznaczonych `main-…` potrzebna jest osobna migracja. Wstrzymaj harmonogramy, poczekaj na zakończenie zadań i sesji multicast. Nie uruchamiaj klientów przez PXE w trakcie aktualizacji. W katalogu repozytorium na serwerze Debian amd64 z systemd wykonaj
 
@@ -98,6 +100,12 @@ Na włączonym w ewidencji, zarejestrowanym komputerze wybierz **Deploy image**,
 **Bezpieczeństwo sieci.** Zadania zlecone przez administratora lub harmonogram nadal wykonują się automatycznie. Domyślne połączenie HTTP nie szyfruje hasła. DHCP i TFTP nie potwierdzają tożsamości serwera. Odizoluj ruch PXE od sieci uczniowskiej i ogranicz dostęp do panelu. Nie używaj hasła z panelu ani domeny. Blokada w menu Mist nie chroni przed startem z innych nośników ani podszywaniem się pod komputer w niezaufanej sieci.
 
 Panel obsługuje jedną pracownię na serwer. Stare harmonogramy zachowują przypisania do sal. Nowy harmonogram dla wszystkich włączonych hostów obejmie także komputery dodane przed jego wykonaniem.
+
+### Ekran Partclone
+
+Uruchom stację ponownie z sieci. Podczas [przechwytywania](screens/partclone-capture.png) i [przywracania](screens/partclone-deploy.png) zobaczysz postęp, prędkość przetwarzania danych partycji i przewidywany czas do końca. Kompresja i buforowanie wpływają na różnicę między wskazaniem Partclone a obciążeniem sieci. Na małych konsolach pozostaje widok tekstowy.
+
+Przy przechwytywaniu klient ponawia potwierdzenie zadania po przejściowych błędach sieci. Jeśli po około 90 sekundach nadal nie ma odpowiedzi, przerywa operację. Jawna odmowa serwera zatrzymuje zadanie od razu. Przywracanie nadal zatrzymuje się po dwóch kolejnych błędach łączności. Po przerwaniu przechwytywania sprawdź stan zadania w panelu i zleć je od początku.
 
 ## Spójny adres IP i HTTPS
 

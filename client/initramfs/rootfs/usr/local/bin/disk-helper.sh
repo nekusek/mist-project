@@ -37,6 +37,17 @@ partclone_bin_for_fs() {
     esac
 }
 
+# The clone stream uses stdout. Keep the display on stderr, including when
+# running inside a pipeline. Small or serial consoles get plain progress.
+partclone_ui() {
+    local rows cols
+    PC_UI=(--prog-second -f 1)
+    if [[ -t 2 && -c /dev/stderr && -r /etc/terminfo/l/linux ]] &&
+        read -r rows cols < <(stty size <&2) && ((rows >= 24 && cols >= 80)); then
+        PC_UI+=(-N -n "Mist | $1 | Partition $2 | $3")
+    fi
+}
+
 report_progress() {
     local status="$1"
     local pct="$2"
@@ -66,8 +77,43 @@ report_progress() {
 }
 
 heartbeat() {
-    curl -fsS --max-time 8 -X POST -H "X-Mist-Task-Token: $MIST_TASK_TOKEN" \
-      "$MIST_SERVER/api/v1/agent/tasks/$MIST_TASK_ID/heartbeat?ready=$1&speed=${MIST_LINK_SPEED:-0}"
+    local ready=$1
+    shift
+    curl -fsS --max-time 8 -X POST -H "X-Mist-Task-Token: $MIST_TASK_TOKEN" "$@" \
+      "$MIST_SERVER/api/v1/agent/tasks/$MIST_TASK_ID/heartbeat?ready=$ready&speed=${MIST_LINK_SPEED:-0}"
+}
+
+# Capture only reads the disk. Allow transient control traffic delays during
+# uploads, but never extend the retry window for a writer or a revoked task.
+monitor_task() {
+    local worker=$1 last_ok=$SECONDS misses=0 delay=5 status rc reason
+    while kill -0 "$worker" 2>/dev/null; do
+        sleep "$delay"
+        kill -0 "$worker" 2>/dev/null || return 0
+        rc=0
+        status=$(heartbeat 0 -o /dev/null -w '%{http_code}' 2>/dev/null) || rc=$?
+        if [[ $rc == 0 && $status == 200 ]]; then
+            last_ok=$SECONDS misses=0 delay=5
+            continue
+        fi
+        case "$status" in
+            000|''|200|408|429|5??)
+                misses=$((misses+1))
+                if [[ $MIST_TASK_TYPE == capture ]]; then
+                    delay=3
+                    ((SECONDS-last_ok >= 90)) || continue
+                else
+                    delay=0
+                    ((misses >= 2)) || continue
+                fi
+                reason="Task heartbeat unavailable (HTTP ${status:-000}, curl $rc, $((SECONDS-last_ok))s since last reply)" ;;
+            *) reason="Task heartbeat rejected (HTTP $status)" ;;
+        esac
+        kill -0 "$worker" 2>/dev/null || return 0
+        printf '%s\n' "$reason"
+        kill -TERM -- "-$worker" 2>/dev/null || true
+        return 0
+    done
 }
 
 wait_partition() {

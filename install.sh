@@ -7,6 +7,7 @@ MIST_INSTALL_LIBRARY=1 source ./scripts/install.sh
 LAB_TAG=lab-6bd66fd
 LAB_ARCHIVE=mist-$LAB_TAG-amd64.tar.gz
 LAB_SHA256=4eb40473ce4e98553e5d8e6ced6bb297c78dc16e148123086afe2c8879db1cc3
+LAB_CLIENT_SHA256=3001cfe90b11b73c5a75d9138f35be139a177c7ffa5be009189b969875c6d634
 
 download_lab() {
     step "Downloading Mist $LAB_TAG (39 MiB) and verifying SHA256" "Pobieranie Mist $LAB_TAG (39 MiB) i weryfikacja SHA256"
@@ -20,6 +21,15 @@ download_lab() {
         die 'Invalid archive SHA256. Refusing to unpack.' 'Błędna suma SHA256. Przerywam przed rozpakowaniem.'
     tar --no-same-owner -xzf "$archive" -C "$TMP_DIR" mist-lab/assets
     MIST_ASSET_DIR="$TMP_DIR/mist-lab/assets"
+    # Both fresh installs and --update use the same verified PXE client.
+    # Remove this overlay when the next full release includes these scripts.
+    local initrd=initramfs-mist.cpio.zst
+    msg 'Applying PXE client update (Partclone display and capture retries)' \
+        'Aktualizuję klienta PXE (ekran Partclone i ponawianie połączenia podczas przechwytywania)'
+    cat "client/initramfs/$LAB_TAG.cpio.zst" >>"$MIST_ASSET_DIR/$initrd"
+    [[ $(sha256sum <"$MIST_ASSET_DIR/$initrd") == "$LAB_CLIENT_SHA256  -" ]] || \
+        die 'Invalid PXE client checksum.' 'Błędna suma kontrolna klienta PXE.'
+    sed -i "/  initramfs-mist[.]cpio[.]zst$/s/^[0-9a-f]*/$LAB_CLIENT_SHA256/" "$MIST_ASSET_DIR/checksums.txt"
 }
 
 source_packages() {
@@ -63,7 +73,7 @@ case "${1:-}" in
               upgrade_lab ;;
     --source) shift; main --checkout "$@" </dev/null ;;
     --help|-h) echo 'sudo bash install.sh [--source] [--check | --plan]'
-               echo "sudo bash install.sh --update  (lab-f6b1a61, lab-30eb5e7, lab-042682e, lab-9cd2b17 → $LAB_TAG)"
+               echo "sudo bash install.sh --update  (lab-f6b1a61, lab-30eb5e7, lab-042682e, lab-9cd2b17, $LAB_TAG → $LAB_TAG + PXE)"
                echo 'amd64 • Mist Lab • --source: local build / kompilacja lokalna' ;;
     *) main --lab "$@" </dev/null ;;
 esac

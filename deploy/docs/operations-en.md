@@ -37,7 +37,7 @@ Choose **1 Polski** or **2 English**. Run `bash install.sh --plan` for a read-on
 
 ## Upgrade
 
-Supported starting versions are `lab-9cd2b17`, `lab-042682e`, `lab-30eb5e7` and `lab-f6b1a61`.
+Supported starting versions are `lab-6bd66fd`, `lab-9cd2b17`, `lab-042682e`, `lab-30eb5e7` and `lab-f6b1a61`.
 
 The release updater targets `lab-6bd66fd`. Existing logins, IP settings and DHCP mode stay unchanged. Local builds labelled `main-…` require a separate migration. Use the Git checkout on the installed Debian systemd server. Pause schedules, finish any pending jobs and keep workstations out of PXE during the restart.
 
@@ -53,6 +53,16 @@ Reload with Ctrl+F5. Under **PXE menu**, enable **Show Deploy image** and save a
 A registered, enabled computer and a captured, enabled image are required for deployment. Select **Deploy image**, enter the staff password and press Ctrl+X. Select the image and confirm the overwrite. Capture and multicast use the same password. The server issues a single-use ticket for the current host, IP and action, valid for 90 seconds. Tasks already authorized by an administrator or schedule retain unattended boot.
 
 **Network safety.** Default HTTP, DHCP and TFTP do not authenticate the boot chain or protect the password in transit. Isolate the PXE network from students, limit access to the console and never reuse account passwords. The password prompt controls manual operations within Mist. It cannot prevent booting other media or impersonation on a hostile network.
+
+### PXE client update
+
+The installer on `main` appends a small, verified initramfs archive to the original `lab-6bd66fd` client for both fresh installs and upgrades. The server version stays the same. Boot clients again via PXE to load the changes. The standalone release archive still contains the original client.
+
+Partclone shows throughput, elapsed time and estimated time remaining for [capture](screens/partclone-capture.png) and [restore](screens/partclone-deploy.png). This rate measures partition data before accounting for compression and buffering. Small consoles use text progress.
+
+Capture tolerates transient heartbeat failures for roughly 90 seconds. Server rejection stops the operation immediately. Restore keeps its two-failure limit. After an interrupted capture, clear any stale job in the console and start a new capture.
+
+To verify the four replacement scripts against the bundled archive, run `bash client/initramfs/lab-overlay.sh --check` with GNU cpio and zstd. After changing them, run the script with `--build` and update `LAB_CLIENT_SHA256` in `install.sh` using the SHA-256 of the original initramfs followed by the overlay. Preserve the digest of any previously distributed client in the updater.
 
 ## Daily operations
 
