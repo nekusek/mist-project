@@ -73,6 +73,10 @@ export function AuthGate({ auth, onAuthenticated, ...preferences }: Props) {
   const setup = auth.setup_required;
   const [username, setUsername] = useState(setup ? "mist" : "");
   const [password, setPassword] = useState("");
+  const [temporary, setTemporary] = useState("");
+  const [code, setCode] = useState("");
+  const [repeat, setRepeat] = useState("");
+  const changing = !!temporary;
   const [visible, setVisible] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -81,7 +85,20 @@ export function AuthGate({ auth, onAuthenticated, ...preferences }: Props) {
     setError("");
     setLoading(true);
     try {
-      await (setup ? api.authSetup : api.authLogin)(username.trim(), password);
+      if (changing) {
+        if (password !== repeat) {
+          setError("Passwords do not match");
+          return;
+        }
+        await api.firstPassword(username.trim(), temporary, code.trim(), password);
+      } else if (setup) {
+        await api.authSetup(username.trim(), password);
+      } else if ((await api.authLogin(username.trim(), password)).change_required) {
+        setTemporary(password);
+        setPassword("");
+        setVisible(false);
+        return;
+      }
       await onAuthenticated();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed");
@@ -101,27 +118,54 @@ export function AuthGate({ auth, onAuthenticated, ...preferences }: Props) {
           <Preferences {...preferences} />
         </header>
         <form className="signin" onSubmit={handleSubmit} autoComplete="off">
-          <h1>{tr(setup ? "Create administrator" : "Sign in to Mist")}</h1>
-          <p>{tr(setup ? "Set up the first administrator account." : "Manage computers and disk images.")}</p>
-          <label htmlFor="username">{tr("Username")}</label>
-          <input
-            id="username"
-            name="username"
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            required
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-          />
-          <label htmlFor="password">{tr("Password")}</label>
+          <h1>
+            {tr(changing ? "Change your password" : setup ? "Create administrator" : "Sign in to Mist")}
+          </h1>
+          <p>
+            {tr(
+              changing
+                ? "Use the one-time code from the Mist installer. Choose a new password to open the console."
+                : setup
+                  ? "Set up the first administrator account."
+                  : "Manage computers and disk images.",
+            )}
+          </p>
+          {changing ? (
+            <>
+              <label htmlFor="code">{tr("Installation code")}</label>
+              <input
+                id="code"
+                autoComplete="one-time-code"
+                autoFocus
+                required
+                spellCheck={false}
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+              />
+            </>
+          ) : (
+            <>
+              <label htmlFor="username">{tr("Username")}</label>
+              <input
+                id="username"
+                name="username"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                required
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+              />
+            </>
+          )}
+          <label htmlFor="password">{tr(changing ? "New password" : "Password")}</label>
           <div className="secret">
             <input
               id="password"
-              autoComplete={setup ? "new-password" : "current-password"}
+              autoComplete={changing || setup ? "new-password" : "current-password"}
               type={visible ? "text" : "password"}
               required
-              minLength={setup ? 8 : 1}
+              minLength={changing || setup ? 8 : 1}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
@@ -134,11 +178,45 @@ export function AuthGate({ auth, onAuthenticated, ...preferences }: Props) {
               {visible ? <EyeOff /> : <Eye />}
             </button>
           </div>
-          {setup && <small>{tr("8–72 bytes")}</small>}
+          {changing && (
+            <>
+              <label htmlFor="confirm">{tr("Repeat new password")}</label>
+              <input
+                id="confirm"
+                type="password"
+                autoComplete="new-password"
+                required
+                value={repeat}
+                onChange={(e) => setRepeat(e.target.value)}
+              />
+            </>
+          )}
+          {(setup || changing) && <small>{tr("8–72 bytes")}</small>}
           {error && <div role="alert">{tr(error)}</div>}
           <button type="submit" className="primary" disabled={loading}>
-            {tr(loading ? "Please wait…" : setup ? "Create account" : "Sign in")} <ArrowRight size={18} />
+            {tr(
+              loading ? "Please wait…" : changing ? "Save and sign in" : setup ? "Create account" : "Sign in",
+            )}{" "}
+            <ArrowRight size={18} />
           </button>
+          {changing && (
+            <button
+              type="button"
+              className="mt-4 text-sm underline"
+              disabled={loading}
+              onClick={() => {
+                setTemporary("");
+                setPassword("");
+                setCode("");
+                setRepeat("");
+                setVisible(false);
+                setError("");
+                setUsername("");
+              }}
+            >
+              {tr("Back to sign in")}
+            </button>
+          )}
         </form>
         <footer>Mist {auth.version}</footer>
       </section>

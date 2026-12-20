@@ -19,19 +19,32 @@ if [ "${BUSY:-0}" = 1 ]; then echo busy; fi
 STUB
 chmod +x "$tmp/ip" "$tmp/ss"
 export PATH="$tmp:$PATH"
-unset MIST_LANG MIST_NONINTERACTIVE
+unset MIST_LANG MIST_NONINTERACTIVE NO_COLOR
+export TERM=dumb
 for lang in 1 2; do
-    printf '%s\n' "$lang" 2 '' '' '' 8081 /images 2 12000 operator >"$tmp/answers"
+    printf '%s\n' "$lang" '' 2 '' '' '' 8081 /images 2 12000 >"$tmp/answers"
     script -qec 'bash install.sh --plan' /dev/null <"$tmp/answers" >"$tmp/result"
     grep -F '1  Polski    2  English' "$tmp/result"
     grep -F 'http://192.0.2.10:8081' "$tmp/result"
     grep -F 'ens18  (proxy)' "$tmp/result"
     grep -F 'UDP 12000-12099' "$tmp/result"
     grep -E 'lab-[0-9a-f]{7,}' "$tmp/result"
-    grep -F 'operator' "$tmp/result"
+    grep -F 'Admin        mist' "$tmp/result"
+    grep -F 'OPNsense' "$tmp/result"
+    if grep -Ei 'administrator (login|password)|login administratora|hasło administratora' "$tmp/result"; then exit 1; fi
     grep -F '/images' "$tmp/result"
     if [ "$lang" = 1 ]; then grep 'Tylko podgląd' "$tmp/result"; else grep 'Preview only' "$tmp/result"; fi
 done
+# Use a different address and keep lease assignment on OPNsense.
+printf '%s\n' 1 1 1 '' '' 2 192.0.2.23 24 192.0.2.1 192.0.2.2 8081 /images 1 >"$tmp/answers"
+TERM=xterm script -qec 'bash install.sh --plan' /dev/null <"$tmp/answers" >"$tmp/result"
+grep -F '192.0.2.10/24 -> 192.0.2.23/24' "$tmp/result"
+grep -F 'http://192.0.2.23:8081' "$tmp/result"
+grep -F 'ens18  (external)' "$tmp/result"
+grep -F '192.0.2.2' "$tmp/result"
+grep -F $'\033[1;36m' "$tmp/result"
+NO_COLOR=1 TERM=xterm script -qec 'bash install.sh --plan' /dev/null <"$tmp/answers" >"$tmp/result"
+if grep -F $'\033[' "$tmp/result"; then exit 1; fi
 export MIST_NONINTERACTIVE=1
 bash install.sh --plan >"$tmp/result"
 grep -E "Admin +mist$" "$tmp/result"
@@ -45,6 +58,14 @@ reject() {
     grep 'Installation stopped' "$tmp/result"
 }
 reject MIST_SERVER_IP=192.0.2.11
+reject MIST_DISTRO=unsupported
+reject MIST_ADDRESS_MODE=static MIST_SERVER_PREFIX=33
+reject MIST_ADDRESS_MODE=static MIST_SERVER_GATEWAY=192.0.3.1 MIST_SERVER_DNS=192.0.2.1
+reject MIST_ADDRESS_MODE=static MIST_SERVER_GATEWAY=192.0.2.1 MIST_SERVER_DNS=999.2.2.1
+reject MIST_ADDRESS_MODE=static MIST_SERVER_IP=192.0.2.0 MIST_SERVER_DNS=192.0.2.1
+for family in 'debian apt-get' 'ubuntu apt-get' 'linuxmint apt-get' 'rocky dnf' 'arch pacman' 'alpine apk'; do
+    MIST_DISTRO=${family% *} bash install.sh --plan | grep -F "(${family#* })"
+done
 reject MIST_MCAST_BASE_PORT=1025
 reject MIST_IMAGES_DIR=/etc
 MIST_JOBS=3 bash install.sh --source --plan >"$tmp/result"
@@ -79,3 +100,56 @@ if bash install.sh --update --source >"$tmp/result" 2>&1; then exit 1; fi
 grep -F 'Use --update alone' "$tmp/result"
 if bash install.sh --update >"$tmp/result" 2>&1; then exit 1; fi
 grep -F 'Run in a terminal' "$tmp/result"
+
+# Test network changes against fake interfaces and files, never the CI host.
+mkdir -p "$tmp/etc/network" "$tmp/etc/netplan" "$tmp/var/backups"
+sed -e "s|/etc/|$tmp/etc/|g;s|/var/backups|$tmp/var/backups|g" scripts/install.sh >"$tmp/network-lib"
+printf '%s\n' 'auto lo' 'iface lo inet loopback' 'allow-hotplug ens18' 'iface ens18 inet dhcp' \
+    '# second card' 'auto ens19' 'iface ens19 inet dhcp' >"$tmp/original"
+printf '%s\n' 'search example.test' 'nameserver 192.0.2.9' >"$tmp/resolver"
+cp "$tmp/resolver" "$tmp/etc/resolv.conf"
+cp "$tmp/original" "$tmp/etc/network/interfaces"
+cat >"$tmp/network-test" <<'STUB'
+#!/bin/sh
+set -eu
+MIST_INSTALL_LIBRARY=1
+. "$tmp/network-lib"
+BATCH=1
+TMP_DIR=$tmp
+server=mock-mist
+backend=$1
+iface=ens18
+cidr=192.0.2.10/24
+server_gateway=192.0.2.1
+server_dns=192.0.2.2
+old_uuid=test-id
+target=$tmp/etc/network/interfaces
+if [ "$backend" = Netplan ]; then target=$tmp/etc/netplan/99-mist-ens18.yaml; fi
+ifdown() { echo down >>"$tmp/network.log"; }
+ifup() { echo up >>"$tmp/network.log"; }
+nmcli() { echo "nmcli $*" >>"$tmp/network.log"; }
+netplan() { echo "netplan $*" >>"$tmp/network.log"; }
+dnsmasq() { [ "${FAIL_DNS:-0}" != 1 ]; }
+apply_network
+STUB
+# The Debian fixture has a plain, unmanaged resolv.conf.
+sed -i 's/if ! command -v resolvconf/if ! command -v mist-test-no-resolvconf/' "$tmp/network-lib"
+printf '#!/bin/sh\nexit 0\n' >"$tmp/mock-mist"
+chmod +x "$tmp/mock-mist"
+export tmp
+for backend in ifupdown Netplan NetworkManager; do
+    if FAIL_DNS=1 bash "$tmp/network-test" "$backend"; then exit 1; fi
+    cmp "$tmp/original" "$tmp/etc/network/interfaces"
+    cmp "$tmp/resolver" "$tmp/etc/resolv.conf"
+    test ! -e "$tmp/etc/netplan/99-mist-ens18.yaml"
+done
+grep 'nmcli connection up uuid test-id' "$tmp/network.log"
+sh "$tmp/network-test" ifupdown
+grep 'iface ens19 inet dhcp' "$tmp/etc/network/interfaces"
+grep 'address 192.0.2.10/24' "$tmp/etc/network/interfaces"
+grep 'nameserver 192.0.2.2' "$tmp/etc/resolv.conf"
+grep 'search example.test' "$tmp/etc/resolv.conf"
+sh "$tmp/network-test" Netplan
+grep -F 'addresses: [192.0.2.2]' "$tmp/etc/netplan/99-mist-ens18.yaml"
+sh "$tmp/network-test" NetworkManager
+grep -F 'ipv4.gateway 192.0.2.1 ipv4.dns 192.0.2.2' "$tmp/network.log"

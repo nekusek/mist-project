@@ -118,7 +118,7 @@ func (s *Server) validSession(token string) (*sessionClaims, error) {
 		return nil, err
 	}
 	u, err := s.store.GetUserByID(claims.UserID)
-	if err != nil || u.Username != claims.Username || u.Role != claims.Role || claims.Binding != sessionBinding(u.PasswordHash) {
+	if err != nil || u.InitialCodeHash != "" || u.Username != claims.Username || u.Role != claims.Role || claims.Binding != sessionBinding(u.PasswordHash) {
 		return nil, errors.New("session invalidated")
 	}
 	return claims, nil

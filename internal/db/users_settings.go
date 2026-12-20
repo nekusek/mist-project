@@ -32,9 +32,9 @@ func (s *Store) CreateUser(username, passwordHash, role string) (*models.User, e
 func (s *Store) GetUserByID(id int64) (*models.User, error) {
 	u := &models.User{}
 	err := s.db.QueryRow(
-		`SELECT id, username, password_hash, role, created_at, updated_at FROM users WHERE id = ?`,
+		`SELECT id, username, password_hash, initial_code_hash, role, created_at, updated_at FROM users WHERE id = ?`,
 		id,
-	).Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.CreatedAt, &u.UpdatedAt)
+	).Scan(&u.ID, &u.Username, &u.PasswordHash, &u.InitialCodeHash, &u.Role, &u.CreatedAt, &u.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -44,9 +44,9 @@ func (s *Store) GetUserByID(id int64) (*models.User, error) {
 func (s *Store) GetUserByUsername(username string) (*models.User, error) {
 	u := &models.User{}
 	err := s.db.QueryRow(
-		`SELECT id, username, password_hash, role, created_at, updated_at FROM users WHERE username = ?`,
+		`SELECT id, username, password_hash, initial_code_hash, role, created_at, updated_at FROM users WHERE username = ?`,
 		username,
-	).Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.CreatedAt, &u.UpdatedAt)
+	).Scan(&u.ID, &u.Username, &u.PasswordHash, &u.InitialCodeHash, &u.Role, &u.CreatedAt, &u.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +55,7 @@ func (s *Store) GetUserByUsername(username string) (*models.User, error) {
 
 func (s *Store) UpdateUserPassword(username, passwordHash string) error {
 	_, err := s.db.Exec(
-		`UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE username = ?`,
+		`UPDATE users SET password_hash = ?, initial_code_hash = '', updated_at = CURRENT_TIMESTAMP WHERE username = ?`,
 		passwordHash, username,
 	)
 	return err
@@ -127,4 +127,33 @@ func (s *Store) CreateInitialAdmin(username, hash string) (*models.User, error) 
 		return nil, errors.New("admin already configured")
 	}
 	return s.GetUserByUsername(username)
+}
+
+// InitInstallerAdmin cannot reset an existing installation, even on a retry.
+func (s *Store) InitInstallerAdmin(passwordHash, codeHash string) error {
+	if passwordHash == "" || codeHash == "" {
+		return errors.New("missing initial credentials")
+	}
+	result, err := s.db.Exec(`INSERT INTO users (username,password_hash,initial_code_hash,role)
+ SELECT 'mist',?,?,'admin' WHERE NOT EXISTS (SELECT 1 FROM users)`, passwordHash, codeHash)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 1 {
+		return errors.New("admin already configured")
+	}
+	return nil
+}
+
+// FinishFirstLogin consumes the code and replaces the temporary password atomically.
+func (s *Store) FinishFirstLogin(u *models.User, hash string) error {
+	result, err := s.db.Exec(`UPDATE users SET password_hash=?,initial_code_hash='',updated_at=CURRENT_TIMESTAMP
+ WHERE id=? AND password_hash=? AND initial_code_hash=? AND initial_code_hash<>''`, hash, u.ID, u.PasswordHash, u.InitialCodeHash)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 1 {
+		return errors.New("initial password already changed")
+	}
+	return nil
 }

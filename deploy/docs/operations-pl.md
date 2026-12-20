@@ -2,7 +2,7 @@
 
 ## Pierwsze uruchomienie
 
-Pakiet amd64 w tej gałęzi jest kompilacją testową `lab-9cd2b17` do laboratorium. Nie wystawiaj interfejsu do Internetu. Przed podłączeniem pracowni wydziel sieć zarządzania, zabezpiecz dostęp do serwera i klienta rozruchowego oraz wykonaj kopie danych testowych. Zlecone zadanie może rozpocząć zapis przy następnym rozruchu PXE, także po WoL.
+Gałąź `main` zawiera kod testowy do użytku w laboratorium. Nie wystawiaj interfejsu do Internetu. Przed podłączeniem pracowni wydziel sieć zarządzania, zabezpiecz dostęp do serwera i klienta rozruchowego oraz wykonaj kopie danych testowych. Zlecone zadanie może rozpocząć zapis przy następnym rozruchu PXE, także po WoL.
 
 ### Instalacja z GitHuba
 
@@ -14,21 +14,40 @@ cd mist-project
 sudo bash install.sh
 ```
 
-Nowa instalacja proponuje nazwę administratora `mist`. Hasło ustawiasz samodzielnie. Aktualizacja zachowuje dotychczasowe konta. Na ekranie logowania wpisz nazwę użytkownika. Przyciski PL i EN oraz ikona słońca lub księżyca zmieniają język i motyw. Przeglądarka zapamiętuje te ustawienia.
+**Pierwsze logowanie.** Nowa instalacja interaktywna automatycznie tworzy konto `mist` z hasłem tymczasowym `password`. Zachowaj jednorazowy kod aktywacji pokazany w terminalu. Nie trafia do dziennika instalacji. Wpisz login i hasło w panelu, podaj kod i dwukrotnie wpisz nowe hasło (8–72 bajty). Do tego czasu serwer nie wydaje sesji administratora. Po zmianie stare hasło i kod przestają działać. Przeprowadź tę operację w zaufanej sieci. Domyślne połączenie HTTP nie jest szyfrowane.
+
+Gdy zgubisz kod, jako administrator serwera ustaw nowe, prywatne hasło w konsoli Bash. Polecenie resetuje hasło konta `mist` i unieważnia kod.
+
+```bash
+sudo -v
+read -rs -p 'Nowe hasło (8–72 bajty) ' nowe; echo
+printf '%s\n' "$nowe" | sudo /usr/local/bin/mist -config /etc/mist/config.json reset-password mist -
+unset nowe
+```
 
 Na początku wybierz **1 Polski** albo **2 English**. Polecenie `bash install.sh --plan` pozwala przejść przez wszystkie ustawienia bez wprowadzania zmian i podawania hasła. Potrzebuje narzędzi `ip` i `ss` z pakietu iproute2. Podczas instalacji na minimalnym systemie kreator może najpierw poprosić o zgodę na doinstalowanie zależności.
 
-Tryb standardowy obejmuje ustawienia sieci, katalog obrazów, konto i DHCP. Tryb zaawansowany dodaje wybór pierwszego portu multicastu (liczba parzysta od 1024 do 65436, domyślnie 9000) oraz, tylko w trybie `--source`, liczby równoległych zadań kompilacji iPXE i jądra (1–64, domyślnie 4). Multicast korzysta ze 100 kolejnych portów UDP. Dostosuj reguły zapory do ustawionego zakresu.
+Instalator wykrywa system i proponuje rodzinę pakietów. Debian, Ubuntu i ich pochodne korzystają z APT. Do wyboru są też RHEL i Fedora (DNF), Arch (pacman) i Alpine (apk). Wybór musi odpowiadać systemowi serwera.
 
-Przy szkolnym DHCP korzystaj z `external`, jeśli serwer DHCP przekazuje także opcje rozruchowe. W trybie `proxy` Mist odpowiada na żądania PXE, a istniejący serwer nadal przydziela adresy. Tryb `dhcp` wymaga odizolowanego VLAN-u bez innego serwera DHCP, wpisania słowa `DHCP` i podania puli. Bramę w tej samej podsieci i serwer DNS można pominąć. Ich adresy nie mogą należeć do puli.
+**Sieć serwera.** Domyślnie kreator pozostawia bieżące ustawienia. Opcja 2 ustawia statyczny adres IPv4, prefiks, bramę i DNS. W OPNsense zarezerwuj adres lub wybierz go poza pulą DHCP. Zmianę wykonuj z lokalnej konsoli. Obsługiwane są proste profile ifupdown i NetworkManager z jednym IPv4 oraz przejście z DHCP na statyczny IPv4 w prostym profilu Netplan. Złożone trasy i konfiguracje wieloadresowe ustaw ręcznie przed instalacją.
 
-Po zatwierdzeniu planu instalator pobierze zależności systemowe i [gotowy pakiet testowy dla amd64](https://github.com/nekusek/mist-project/releases/tag/lab-9cd2b17) (około 39 MiB). Nie potrzebujesz Dockera ani kompilatora. Przed rozpakowaniem instalator sprawdzi sumę SHA256 z repozytorium, a potem sumy poszczególnych plików. Błąd pobierania lub weryfikacji zatrzyma instalację. Postęp jest widoczny w terminalu i w dzienniku `/var/log/mist-install.*`. Ponowne uruchomienie zachowuje istniejącą konfigurację i nie aktualizuje serwera.
+Przed zmianą sprawdź podsumowanie i potwierdź operację. Instalator tworzy kopię konfiguracji w `/var/backups/mist-network.*`. Po zmianie sprawdza adres, trasę domyślną i konfigurację PXE. Sprawdź łączność i w ciągu 90 sekund zatwierdź ustawienia. W razie błędu aktywacji, odmowy lub upływu czasu instalator podejmuje próbę przywrócenia poprzedniej konfiguracji. Potwierdzone ustawienia pozostają w systemie również w przypadku późniejszego błędu instalacji.
 
-Pakiet zawiera kod z wersji `9cd2b17`. Aby uwzględnić późniejsze zmiany w kodzie lub własne poprawki, użyj `sudo bash install.sh --source`. Ten tryb instaluje w razie potrzeby Dockera i kompiluje również jądro. Zarezerwuj kilka GB wolnego miejsca i więcej czasu. Docker może zmienić reguły zapory.
+Tryb standardowy obejmuje ustawienia sieci, katalog obrazów i DHCP. Tryb zaawansowany dodaje wybór pierwszego portu multicastu (liczba parzysta od 1024 do 65436, domyślnie 9000) oraz, tylko w trybie `--source`, liczby równoległych zadań kompilacji iPXE i jądra (1–64, domyślnie 4). Multicast korzysta ze 100 kolejnych portów UDP. Dostosuj reguły zapory do ustawionego zakresu.
+
+Przy DHCP na OPNsense wybierz **1** (`external`), jeśli serwer DHCP przekazuje także opcje rozruchowe. W trybie **2** (`proxy`) Mist odpowiada na żądania PXE, a istniejący serwer nadal przydziela adresy. Tryb **3** (`dhcp`) wymaga odizolowanego VLAN-u bez innego serwera DHCP, wpisania słowa `DHCP` i podania puli. Bramę w tej samej podsieci i serwer DNS można pominąć. Ich adresy nie mogą należeć do puli.
+
+Instalator pobierze [pakiet amd64 z plikami PXE](https://github.com/nekusek/mist-project/releases/tag/lab-9cd2b17) (około 39 MiB) i sprawdzi sumę SHA256. Panel i serwer powstaną lokalnie z kodu bieżącego katalogu. W razie potrzeby instalator pobierze zweryfikowane narzędzia Go i Node.js (w Alpine Node.js pochodzi z apk) oraz zależności projektu. Zapewnij kilka GB wolnego miejsca. Domyślna instalacja nie potrzebuje Dockera. Dopiero `sudo bash install.sh --source` kompiluje również jądro, iPXE i klienta, a w razie potrzeby instaluje Dockera. Docker może zmienić reguły zapory.
+
+Wybory pozostają w historii terminala. Użyj `sudo env NO_COLOR=1 MIST_PROGRESS=plain bash install.sh`, aby wyłączyć kolory i animację. Pełny przebieg znajdziesz w `/var/log/mist-install.*`. Ponowne uruchomienie instalatora zachowuje istniejące konta i konfigurację.
 
 W trybie bezobsługowym użyj zmiennych opisanych niżej z `sudo env … bash install.sh` bez `MIST_ASSET_DIR`. Możesz dodatkowo ustawić `MIST_LANG=pl`, `MIST_PROFILE=2`, `MIST_JOBS=4`, `MIST_MCAST_BASE_PORT=9000`. Tryb własnego DHCP wymaga `MIST_CONFIRM_DHCP=DHCP`, `MIST_DHCP_START` i `MIST_DHCP_END`. Opcjonalne adresy to `MIST_DHCP_GATEWAY` i `MIST_DHCP_DNS`.
 
+W trybie bezobsługowym podaj prywatne hasło przez `MIST_ADMIN_PASSWORD_FILE`. Dla statycznego adresu ustaw `MIST_ADDRESS_MODE=static`, `MIST_SERVER_IP`, `MIST_SERVER_PREFIX`, `MIST_SERVER_GATEWAY`, `MIST_SERVER_DNS` i potwierdź pełnym adresem, np. `MIST_CONFIRM_NETWORK=192.0.2.23/24`. Ten tryb nie czeka na potwierdzenie w terminalu.
+
 ### Instalacja z gotowego pakietu
+
+Starsza paczka zawiera własny instalator. Opis nowego kreatora i kodu aktywacji dotyczy instalacji z bieżącego kodu na `main`.
 
 Na czystej maszynie rozpakuj lokalny pakiet, sprawdź jego sumę względem przekazanej oddzielnie i wejdź do katalogu `mist-lab-amd64`.
 
@@ -38,10 +57,10 @@ sh scripts/install.sh --check
 sudo env MIST_ASSET_DIR="$PWD" sh scripts/install.sh
 ```
 
-1. Wskaż interfejs PXE i interfejs multicastu. Wybierz IPv4 już przypisany do interfejsu PXE. Ustaw port 80 lub inny wolny port. Nie używaj adresu przydzielanego losowo przez DHCP.
+1. Wskaż interfejs PXE i interfejs multicastu. Zachowaj dotychczasowe IPv4 lub skonfiguruj adres statyczny. Ustaw port 80 lub inny wolny port. Nie używaj adresu przydzielanego losowo przez DHCP.
 2. Wybierz dedykowany katalog obrazów, np. `/images`. Domyślnie jest to `/var/lib/mist/images`. Katalog TFTP nowej instalacji to `/var/lib/mist/tftp`. Trzymaj prywatne pliki, bazę i obrazy poza TFTP.
 3. Dla szkolnego DHCP wybierz `external`. Zapoznaj się z [konfiguracją sieci](multicast-igmp.md). DHCP na Mist wymaga osobnego potwierdzenia, puli i odizolowanego segmentu.
-4. Ustaw unikatowe hasło administratora o długości 8–72 bajtów. Wpisywanie w terminalu jest ukryte. Zabezpiecz `/etc/mist/config.json` oraz kopie zapasowe. Użytkownik z dostępem do kluczy może podszyć się pod klienta.
+4. Ustaw unikatowe hasło administratora o długości 8–72 bajtów zgodnie z komunikatami użytej wersji. Zabezpiecz `/etc/mist/config.json` oraz kopie zapasowe. Użytkownik z dostępem do kluczy może podszyć się pod klienta.
 5. Sprawdź adres z końcowego raportu, `/api/v1/health` i `/api/v1/auth/me` oraz stan usług. W drugim żądaniu `setup_required` powinno mieć wartość `false`. Jeżeli po migracji aplikacja prosi o pierwsze konto, zatrzymaj usługę i sprawdź `db_path` przed utworzeniem użytkownika.
 
 ```sh
@@ -64,7 +83,7 @@ Skrypt obsługuje gałęzie pakietowe Debian/Ubuntu, Alpine, Arch i rodziny RHEL
 
 ## Aktualizacja z lab-042682e, lab-30eb5e7 lub lab-f6b1a61
 
-Wstrzymaj harmonogramy, poczekaj na zakończenie zadań i sesji multicast. Nie uruchamiaj klientów przez PXE w trakcie aktualizacji. W katalogu repozytorium na serwerze Debian amd64 z systemd wykonaj
+Aktualizator `--update` pobiera wydanie `lab-9cd2b17`. Nie instaluje nowszego kodu z gałęzi `main`. Wstrzymaj harmonogramy, poczekaj na zakończenie zadań i sesji multicast. Nie uruchamiaj klientów przez PXE w trakcie aktualizacji. W katalogu repozytorium na serwerze Debian amd64 z systemd wykonaj
 
 ```bash
 git pull --ff-only origin main

@@ -42,9 +42,14 @@ export const api = {
       body: JSON.stringify({ username, password }),
     }),
   authLogin: (username: string, password: string) =>
-    request<{ user: AuthState["user"] }>("/api/v1/auth/login", {
+    request<{ change_required?: boolean; user?: AuthState["user"] }>("/api/v1/auth/login", {
       method: "POST",
       body: JSON.stringify({ username, password }),
+    }),
+  firstPassword: (username: string, password: string, code: string, newPassword: string) =>
+    request<{ ok: boolean }>("/api/v1/auth/first-password", {
+      method: "POST",
+      body: JSON.stringify({ username, password, code, new_password: newPassword }),
     }),
   authLogout: () => request<{ ok: boolean }>("/api/v1/auth/logout", { method: "POST" }),
 

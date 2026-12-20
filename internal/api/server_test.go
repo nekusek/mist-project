@@ -181,3 +181,70 @@ func TestAuthenticationBudgetAndCSV(t *testing.T) {
 		t.Fatal("unsafe CSV")
 	}
 }
+
+func TestFirstLogin(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("MIST_DATA_DIR", dir)
+	cfg, err := config.Load(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := db.Open(cfg.DBPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	hash, err := HashPassword("password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := HashPassword("TESTCODE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = store.InitInstallerAdmin(hash, code); err != nil {
+		t.Fatal(err)
+	}
+	if store.InitInstallerAdmin(hash, code) == nil {
+		t.Fatal("installer reset an existing account")
+	}
+	user, err := store.GetUserByUsername("mist")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := NewServer(cfg, store, nil, nil, ws.NewHub(), nil, "test")
+	router := srv.Router()
+	call := func(path, body string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest("POST", "http://mist.test/api/v1/auth/"+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("%s: got %d want %d", path, w.Code, want)
+		}
+		return w
+	}
+	const login = `{"username":"mist","password":"password"}`
+	pending := call("login", login, 200)
+	if len(pending.Result().Cookies()) != 0 || !strings.Contains(pending.Body.String(), `"change_required":true`) {
+		t.Fatal("temporary password must not grant a session")
+	}
+	call("setup", login, 409)
+	const change = `{"username":"mist","password":"password","code":"TESTCODE","new_password":"changed-for-test"}`
+	call("first-password", strings.Replace(change, "TESTCODE", "bad", 1), 401)
+	call("first-password", strings.Replace(change, "changed-for-test", "password", 1), 400)
+	cookie := call("first-password", change, 200).Result().Cookies()
+	if len(cookie) != 1 {
+		t.Fatal("missing session after change")
+	}
+	if _, err = srv.validSession(cookie[0].Value); err != nil {
+		t.Fatal(err)
+	}
+	if store.FinishFirstLogin(user, hash) == nil {
+		t.Fatal("duplicate change succeeded")
+	}
+	call("first-password", change, 401)
+	call("login", login, 401)
+	call("login", strings.Replace(login, `:"password"`, `:"changed-for-test"`, 1), 200)
+}

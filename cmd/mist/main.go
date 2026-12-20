@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"flag"
 	"fmt"
 	"log"
@@ -84,6 +85,10 @@ func main() {
 		fmt.Println(Version)
 	case "update":
 		runCLIUpdate(*configPath)
+	case "supports-first-login":
+		fmt.Println("first-login")
+	case "init-admin":
+		runInitAdmin(*configPath)
 	case "reset-password":
 		runResetPassword(*configPath, flag.Args()[1:])
 	case "serve":
@@ -201,6 +206,32 @@ func runCLIUpdate(configPath string) {
 		log.Fatalf("update failed: %v", err)
 	}
 	fmt.Printf("Installed %s, restart requested. Verify /api/v1/health\n", res.LatestVersion)
+}
+
+func runInitAdmin(configPath string) {
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		log.Fatal(err)
+	}
+	store, err := db.Open(cfg.DBPath)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer store.Close()
+	code := rand.Text()[:12]
+	passwordHash, err := api.HashPassword("password")
+	if err != nil {
+		log.Fatal(err)
+	}
+	codeHash, err := api.HashPassword(code)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err = store.InitInstallerAdmin(passwordHash, codeHash); err != nil {
+		log.Fatal(err)
+	}
+	// The installer sends this only to the controlling terminal.
+	fmt.Println(code)
 }
 
 func runResetPassword(configPath string, args []string) {

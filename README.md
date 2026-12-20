@@ -23,20 +23,21 @@ cd mist-project
 sudo bash install.sh
 ```
 
-The default login for a fresh installation is `mist`. Set your own password during installation. The sign-in form starts with a blank username. Choose PL or EN and light or dark mode on the sign-in page or the toolbar. Existing accounts keep their names.
+Choose **1 Polski** or **2 English**. Run `bash install.sh --plan` for a read-only preview. It needs `ip` and `ss` from iproute2. Use `bash install.sh --check` for system and address detection.
 
-Choose **1 Polski** or **2 English**. Run `bash install.sh --plan` to preview your choices without installing packages or entering a password. The preview needs `ip` and `ss` from iproute2. Use `bash install.sh --check` for system and address detection.
+* Accept the suggested OS family or select Debian/Ubuntu, RHEL/Fedora, Arch or Alpine. Mist checks the package manager before installation. Advanced setup also selects the first of 100 multicast UDP ports and, for full source builds, the number of parallel build jobs.
+* Keep the current server address by default. From a local console you can set a static IPv4 address, prefix, gateway and DNS on a simple ifupdown or NetworkManager profile, or switch a simple Netplan DHCP profile to static. Verify the proposed changes. Mist saves the previous network configuration under `/var/backups/mist-network.*` and attempts rollback if activation fails or you do not confirm within 90 seconds. Avoid changing the network over SSH.
+* Choose **1 external** when OPNsense provides DHCP and PXE options, or **2 proxy** when Mist should supply PXE options only. **3 dhcp** requires confirmation by typing `DHCP` and an isolated VLAN with no other DHCP service. Choose a pool that excludes the server, gateway and DNS.
+* The default amd64 installer verifies and reuses the boot files from [lab-9cd2b17](https://github.com/nekusek/mist-project/releases/tag/lab-9cd2b17). It builds the console and Go server from the checkout. It downloads checksum-pinned tools if necessary (Alpine uses its own Node packages). Allow space for the build and dependencies. Docker is needed only for `sudo bash install.sh --source`, which also rebuilds Linux and iPXE. Docker may change firewall rules.
+* The terminal keeps the choices and shows progress. Use `NO_COLOR=1` for plain colours or `MIST_PROGRESS=plain` for streaming command output. See `/var/log/mist-install.*` for logs.
 
-* Standard setup asks about PXE, multicast, HTTP, storage, DHCP and the administrator. Advanced setup also selects the first of 100 multicast UDP ports and, for source builds only, the number of parallel build jobs.
-* Keep `external` for a school DHCP server that already supplies boot options. Use `proxy` to have Mist supply boot options only. Choose `dhcp` solely on an isolated VLAN with no other DHCP server. Type `DHCP` to confirm and supply a lease range. Optional gateway and DNS addresses must be outside the pool.
-* Review the plan before confirming. Minimal systems may ask to install network tools first. The default installer downloads the [Mist Lab 9cd2b17 pre-release](https://github.com/nekusek/mist-project/releases/tag/lab-9cd2b17) for amd64 (about 39 MiB). It checks the SHA256 pinned in the checkout before extraction, then verifies each asset. A failed download or checksum stops installation. This path requires neither Docker nor a compiler.
-* Follow live output and the private log under `/var/log/mist-install.*`. The final report includes the panel URL, boot files and firewall guidance. Existing installations are preserved. This command does not upgrade them.
+**First sign-in on a fresh interactive installation.** Keep the one-time setup code printed in the terminal. Enter `mist` and `password` on the sign-in page, type the code and choose a different password (8–72 bytes). The temporary password alone cannot open a dashboard session. Complete setup on a trusted network because HTTP transmits credentials in clear text. Existing installations and accounts are preserved. For unattended installs, supply a private password via `MIST_ADMIN_PASSWORD_FILE` instead.
 
-Use `sudo bash install.sh --source` to build the actual checkout, including any code changes since the pinned build. This slower path installs Docker if needed and compiles the kernel. Allow several GB of space. Docker may change firewall rules. The standalone `scripts/install.sh` below is for separately prepared files. Without a local asset directory it uses the latest stable release, which may be older. [Polska instrukcja instalacji](deploy/docs/operations-pl.md).
+[Polska instrukcja instalacji](deploy/docs/operations-pl.md)
 
 ## Upgrade from lab-042682e, lab-30eb5e7 or lab-f6b1a61
 
-Use the Git checkout on the installed Debian systemd server. Pause schedules, finish any pending jobs and keep workstations out of PXE during the restart.
+The release updater targets `lab-9cd2b17`. It does not install unreleased changes from the checkout. Use the Git checkout on the installed Debian systemd server. Pause schedules, finish any pending jobs and keep workstations out of PXE during the restart.
 
 ```bash
 git pull --ff-only origin main

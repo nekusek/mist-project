@@ -74,6 +74,7 @@ func (s *Server) Router() http.Handler {
 		api.Get("/auth/me", s.handleAuthMe)
 		api.With(s.attempts.limit).Post("/auth/setup", s.handleAuthSetup)
 		api.With(s.attempts.limit).Post("/auth/login", s.handleAuthLogin)
+		api.With(s.attempts.limit).Post("/auth/first-password", s.handleFirstPassword)
 		api.Post("/auth/logout", s.handleAuthLogout)
 
 		api.Get("/ipxe/boot", s.handleIPXEBoot)

@@ -91,9 +91,50 @@ func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
+	if user.InitialCodeHash != "" {
+		writeJSON(w, http.StatusOK, map[string]bool{"change_required": true})
+		return
+	}
 	s.setSessionCookie(w, user)
 	s.store.AddAuditLog(user.Username, "login", "auth", "session started", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, map[string]any{"user": user})
+}
+
+func (s *Server) handleFirstPassword(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Username    string `json:"username"`
+		Password    string `json:"password"`
+		Code        string `json:"code"`
+		NewPassword string `json:"new_password"`
+	}
+	if decodeJSON(r, &req) != nil {
+		writeError(w, 400, "invalid request body")
+		return
+	}
+	user, err := s.store.GetUserByUsername(strings.TrimSpace(req.Username))
+	if err != nil || user.InitialCodeHash == "" || !VerifyPassword(user.PasswordHash, req.Password) ||
+		!VerifyPassword(user.InitialCodeHash, strings.ToUpper(strings.TrimSpace(req.Code))) {
+		writeError(w, 401, "Check your installation code and credentials")
+		return
+	}
+	if len(req.NewPassword) < 8 || len(req.NewPassword) > 72 || strings.TrimSpace(req.NewPassword) == "" || VerifyPassword(user.PasswordHash, req.NewPassword) {
+		writeError(w, 400, "Choose a different password of 8–72 bytes")
+		return
+	}
+	hash, err := HashPassword(req.NewPassword)
+	if err != nil {
+		writeError(w, 500, "Could not change password")
+		return
+	}
+	if err = s.store.FinishFirstLogin(user, hash); err != nil {
+		writeError(w, 409, "Sign in again")
+		return
+	}
+	user.PasswordHash = hash
+	user.InitialCodeHash = ""
+	s.setSessionCookie(w, user)
+	s.store.AddAuditLog(user.Username, "first_password", "auth", "", r.RemoteAddr)
+	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
 func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
