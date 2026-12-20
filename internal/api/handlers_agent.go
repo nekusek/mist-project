@@ -441,6 +441,11 @@ func (s *Server) handleStreamManifestPut(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "invalid manifest json")
 		return
 	}
+	img, e := s.store.GetImage(task.ImageID)
+	if e != nil || manifest.PartitionNumber != img.PartitionNumber {
+		writeError(w, 409, "Partition scope mismatch")
+		return
+	}
 	manifest.Generation = task.ID
 	if err := s.storage.Validate(r.Context(), slug, &manifest, true, true); err != nil {
 		writeError(w, 400, err.Error())
@@ -613,6 +618,16 @@ func (s *Server) handleClaim(w http.ResponseWriter, r *http.Request) {
 	h, err := s.store.FindHostByMAC(c.Username)
 	if err != nil || !h.Enabled {
 		writeError(w, 403, "Unknown or disabled host")
+		return
+	}
+	pending, err := s.store.GetPendingTaskForHost(h.ID)
+	if err != nil || pending.ID != id {
+		writeError(w, 409, "Task unavailable")
+		return
+	}
+	img, err := s.store.GetImage(pending.ImageID)
+	if err != nil || img.PartitionNumber > 0 && r.Header.Get("X-Mist-Partition") != strconv.Itoa(img.PartitionNumber) {
+		writeError(w, 409, "Incompatible client or partition scope")
 		return
 	}
 	t, err := s.store.Claim(id, h.ID)

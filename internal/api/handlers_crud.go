@@ -56,8 +56,8 @@ func (s *Server) handleAuthSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Username = strings.TrimSpace(req.Username)
-	if req.Username == "" || len(req.Password) < 6 {
-		writeError(w, http.StatusBadRequest, "username required and password must be at least 6 characters")
+	if req.Username == "" || len(req.Password) < 8 || len(req.Password) > 72 {
+		writeError(w, http.StatusBadRequest, "username required and password must be 8–72 bytes")
 		return
 	}
 

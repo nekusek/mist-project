@@ -30,7 +30,7 @@ export MIST_AGENT_TOKEN=""
 export MIST_TASK_TYPE=""
 export MIST_IMAGE_SLUG=""
 export MIST_RESIZABLE="true"
-export MIST_ZSTD_LEVEL="3"
+export MIST_ZSTD_LEVEL="3" MIST_PARTITION=0
 export MIST_MCAST_ADDR=""
 export MIST_MCAST_PORT=""
 export MIST_MCAST_SESSION=""
@@ -45,6 +45,7 @@ for arg in $(cat /proc/cmdline); do
         mist_task_token=*) export MIST_TASK_TOKEN="${arg#mist_task_token=}" ;;
         mist_agent_token=*) export MIST_AGENT_TOKEN="${arg#mist_agent_token=}" ;;
         mist_task_type=*) export MIST_TASK_TYPE="${arg#mist_task_type=}" ;;
+        mist_partition=*) export MIST_PARTITION="${arg#*=}" ;;
         mist_image_slug=*) export MIST_IMAGE_SLUG="${arg#mist_image_slug=}" ;;
         mist_resizable=*) export MIST_RESIZABLE="${arg#mist_resizable=}" ;;
         mist_zstd_level=*) export MIST_ZSTD_LEVEL="${arg#mist_zstd_level=}" ;;
@@ -83,7 +84,7 @@ case "${MIST_TASK_TYPE}" in
         ;;
     capture|deploy|multicast_deploy)
         source /usr/local/bin/disk-helper.sh
-        if ticket=$(curl -fsS --max-time 15 -X POST -H "X-Mist-Task-Token: $MIST_TASK_TOKEN" "$MIST_SERVER/api/v1/agent/tasks/$MIST_TASK_ID/claim" | jq -er .token); then
+        if ticket=$(curl -H "X-Mist-Partition: $MIST_PARTITION" -fsS --max-time 15 -X POST -H "X-Mist-Task-Token: $MIST_TASK_TOKEN" "$MIST_SERVER/api/v1/agent/tasks/$MIST_TASK_ID/claim" | jq -er .token); then
             export MIST_TASK_TOKEN="$ticket"
             job=deploy
             [[ $MIST_TASK_TYPE == capture ]] && job=capture

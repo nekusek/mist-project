@@ -63,10 +63,10 @@ export function AuthGate({ auth, onAuthenticated }: Props) {
             <input
               type="password"
               required
-              minLength={auth.setup_required ? 6 : 1}
+              minLength={auth.setup_required ? 8 : 1}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder={auth.setup_required ? "At least 6 characters" : "Enter password"}
+              placeholder={auth.setup_required ? "8–72 bytes" : "Enter password"}
               className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>

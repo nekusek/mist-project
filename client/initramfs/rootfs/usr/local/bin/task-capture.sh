@@ -30,6 +30,11 @@ curl -fsS -X PUT \
     "${MIST_SERVER}/api/v1/stream/capture/${MIST_IMAGE_SLUG}/mbr_backup.bin" >/dev/null
 
 PARTS_LIST="$(lsblk -lnpo NAME,TYPE "${DISK}" | awk '$2 == "part" {print $1}')"
+if ((MIST_PARTITION)); then
+    selected=$(part_dev "$DISK" "$MIST_PARTITION")
+    grep -Fxq "$selected" <<< "$PARTS_LIST"
+    PARTS_LIST=$selected
+fi
 TOTAL_PARTS="$(echo "${PARTS_LIST}" | grep -c . || echo 1)"
 PARTS_JSON="[]"
 IDX=0
@@ -43,7 +48,8 @@ while IFS= read -r PDEV; do
     LABEL="$(lsblk -dn -o LABEL "$PDEV")"
 
     FSTYPE=${FSTYPE:-raw}
-        PC_BIN="$(partclone_bin_for_fs "${FSTYPE}")"
+    if ((MIST_PARTITION)); then [[ $FSTYPE != raw && $FSTYPE != swap ]]; fi
+    PC_BIN="$(partclone_bin_for_fs "${FSTYPE}")"
     OUT_FILE="p${PNUM}.partclone.zst"
     PCT=$((IDX * 90 / TOTAL_PARTS))
 
@@ -54,7 +60,7 @@ while IFS= read -r PDEV; do
     clone=("$PC_BIN" -c -s "$PDEV" -o - -q)
     if [[ $PC_BIN == dd ]]; then clone=(dd if="$PDEV" bs=1M status=none); fi
     RESP=$("${clone[@]}" | zstd -T2 -"$ZLVL" -q -c | curl -fsS --connect-timeout 10 --speed-time 90 --speed-limit 1 -H "X-Mist-Task-Token: $MIST_TASK_TOKEN" --upload-file - "$MIST_SERVER/api/v1/stream/capture/$MIST_IMAGE_SLUG/$OUT_FILE")
-        COMP_BYTES="$(echo "${RESP}" | jq -r '.bytes // 0')"
+    COMP_BYTES="$(echo "${RESP}" | jq -r '.bytes // 0')"
 
     RESIZABLE=false
     case "${FSTYPE,,}" in
@@ -78,8 +84,8 @@ MANIFEST="$(jq -n \
     --arg disk "${DISK}" \
     --argjson sector "$(blockdev --getss "$DISK")" \
     --argjson dsize "${DISK_SIZE:-0}" \
-    --argjson parts "${PARTS_JSON}" \
-    '{schema_version:1,sector_size:$sector,disk_layout:$layout,source_disk:$disk,disk_size_bytes:$dsize,compression:"zstd",partitions:$parts}')"
+    --argjson parts "${PARTS_JSON}" --argjson selected "$MIST_PARTITION" \
+    '{schema_version:1,partition_number:$selected,sector_size:$sector,disk_layout:$layout,source_disk:$disk,disk_size_bytes:$dsize,compression:"zstd",partitions:$parts}')"
 
 curl -fsS -X POST \
     -H "Content-Type: application/json" \

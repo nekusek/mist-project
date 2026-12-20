@@ -61,6 +61,7 @@ func renderTaskBoot(ctx BootContext) string {
 		fmt.Sprintf("mist_task_token=%s", ctx.Task.Token),
 		fmt.Sprintf("mist_task_type=%s", ctx.Task.Type),
 		fmt.Sprintf("mist_image_slug=%s", ctx.Image.Slug),
+		fmt.Sprintf("mist_partition=%d", ctx.Image.PartitionNumber),
 		fmt.Sprintf("mist_image_id=%d", ctx.Image.ID),
 		fmt.Sprintf("mist_resizable=%t", ctx.Image.Resizable && ctx.Image.ImageType != "single_disk_non_resizable"),
 		fmt.Sprintf("mist_zstd_level=%d", zstdLevel),

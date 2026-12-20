@@ -228,6 +228,9 @@ func (m *Manager) Validate(ctx context.Context, dir string, manifest *models.Ima
 		(manifest.DiskLayout != "gpt" && manifest.DiskLayout != "mbr") {
 		return errors.New("invalid or missing Mist disk manifest")
 	}
+	if n := manifest.PartitionNumber; n != 0 && (n < 1 || n > 128 || len(manifest.Partitions) != 1 || manifest.Partitions[0].Number != n) {
+		return errors.New("invalid partition selection")
+	}
 	if capture {
 		manifest.SHA256 = make(map[string]string)
 	}
@@ -270,6 +273,9 @@ func (m *Manager) VerifiedManifest(ctx context.Context, img *models.Image, force
 		if err != nil {
 			return nil, err
 		}
+	}
+	if manifest.PartitionNumber != img.PartitionNumber {
+		return nil, errors.New("image scope mismatch")
 	}
 	if err := m.Validate(ctx, dir, manifest, false, force); err != nil {
 		return nil, err

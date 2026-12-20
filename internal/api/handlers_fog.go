@@ -433,8 +433,8 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 		Role     string `json:"role"`
 	}
-	if err := decodeJSON(r, &req); err != nil || strings.TrimSpace(req.Username) == "" || len(req.Password) < 6 {
-		writeError(w, http.StatusBadRequest, "username and password (min 6 chars) required")
+	if err := decodeJSON(r, &req); err != nil || strings.TrimSpace(req.Username) == "" || len(req.Password) < 8 || len(req.Password) > 72 {
+		writeError(w, http.StatusBadRequest, "username and password (8–72 bytes) required")
 		return
 	}
 	if req.Role == "" {
@@ -467,8 +467,8 @@ func (s *Server) handleChangeUserPassword(w http.ResponseWriter, r *http.Request
 	var req struct {
 		Password string `json:"password"`
 	}
-	if err := decodeJSON(r, &req); err != nil || len(req.Password) < 6 {
-		writeError(w, http.StatusBadRequest, "password must be at least 6 characters")
+	if err := decodeJSON(r, &req); err != nil || len(req.Password) < 8 || len(req.Password) > 72 {
+		writeError(w, http.StatusBadRequest, "password must be 8–72 bytes")
 		return
 	}
 	u, err := s.store.GetUserByID(id)

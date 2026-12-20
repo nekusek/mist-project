@@ -21,6 +21,7 @@ export function Images({ images, onRefresh, onNotify }: Props) {
   const [name, setName] = useState("");
   const [osType, setOSType] = useState("windows");
   const [layout, setLayout] = useState("gpt");
+  const [partition, setPartition] = useState(1);
   const [imageType, setImageType] = useState("single_disk_resizable");
   const [zstdLevel, setZstdLevel] = useState(3);
   const [resizable, setResizable] = useState(true);
@@ -33,6 +34,7 @@ export function Images({ images, onRefresh, onNotify }: Props) {
     setName("");
     setOSType("windows");
     setLayout("gpt");
+    setPartition(1);
     setImageType("single_disk_resizable");
     setZstdLevel(3);
     setResizable(true);
@@ -47,6 +49,7 @@ export function Images({ images, onRefresh, onNotify }: Props) {
     setName(img.name);
     setOSType(img.os_type);
     setLayout(img.disk_layout);
+    setPartition(img.partition_number || 1);
     setImageType(img.image_type || "single_disk_resizable");
     setZstdLevel(img.zstd_level || 3);
     setResizable(img.resizable);
@@ -65,7 +68,8 @@ export function Images({ images, onRefresh, onNotify }: Props) {
         disk_layout: layout,
         image_type: imageType,
         zstd_level: zstdLevel,
-        resizable,
+        partition_number: imageType==="single_partition" ? partition : 0,
+        resizable: imageType==="single_disk_resizable" && resizable,
         is_protected: isProtected,
         is_enabled: isEnabled,
         description,
@@ -125,6 +129,7 @@ export function Images({ images, onRefresh, onNotify }: Props) {
                       <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-sky-500/10 text-sky-600 dark:text-sky-400">
                         zstd-{img.zstd_level || 3}
                       </span>
+                      {img.partition_number ? <span className="text-xs text-teal-600">Partition {img.partition_number} only</span> : null}
                       {img.resizable && (
                         <span className="text-[11px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
                           Auto-Resize
@@ -242,8 +247,9 @@ export function Images({ images, onRefresh, onNotify }: Props) {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium mb-1">Image type</label>
-              <select value={imageType} onChange={(e) => setImageType(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
+              <select disabled={!!editing?.captured_at && editing.image_type==="single_partition"} value={imageType} onChange={(e) => setImageType(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
                 <option value="single_disk_resizable">Single Disk - Resizable</option>
+                <option disabled={!!editing?.captured_at && editing.image_type!=="single_partition"} value="single_partition">Single partition · fixed size</option>
                 <option value="single_disk_non_resizable">Single Disk - Fixed</option>
                 {imageType==="all_disks"&&<option value="all_disks">Legacy definition · single disk only</option>}
               </select>
@@ -257,9 +263,13 @@ export function Images({ images, onRefresh, onNotify }: Props) {
             <label className="block text-xs font-medium mb-1">Description</label>
             <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Golden image with Office & VS Code" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
           </div>
+          {imageType==="single_partition" && <label className="block text-xs">Partition number
+            <input className="field" required type="number" min={1} max={128} disabled={!!editing?.captured_at} value={partition} onChange={e=>setPartition(Number(e.target.value))}/>
+            Restore requires a matching partition, filesystem, sector size and partition type. The partition table stays intact.
+          </label>}
           <div className="space-y-1.5 pt-1 text-xs">
             <label className="flex items-center gap-2">
-              <input type="checkbox" checked={resizable} onChange={(e) => setResizable(e.target.checked)} />
+              <input type="checkbox" disabled={imageType!=="single_disk_resizable"} checked={imageType==="single_disk_resizable" && resizable} onChange={(e) => setResizable(e.target.checked)} />
               Auto-expand last partition on larger target disks
             </label>
             <label className="flex items-center gap-2">

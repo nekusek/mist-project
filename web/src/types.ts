@@ -90,6 +90,7 @@ export interface DiskImage {
   slug: string;
   os_type: string;
   disk_layout: string;
+  partition_number?: number;
   image_type: string;
   resizable: boolean;
   is_protected: boolean;

@@ -18,7 +18,15 @@ size=$(blockdev --getsize64 "$disk")
 sector=$(blockdev --getss "$disk")
 total=$(jq -er '[.partitions[].compressed_bytes]|add' "$manifest")
 count=$(jq -er '.partitions|length' "$manifest")
-check_geometry "$size" "$sector" "$source_size" "$table" "$layout"
+[[ $(jq -r '.partition_number // 0' "$manifest") == "$MIST_PARTITION" ]]
+if ((MIST_PARTITION)); then
+    [[ $count == 1 && $(jq -er '.partitions[0].number' "$manifest") == "$MIST_PARTITION" ]]
+    [[ $(jq -er .sector_size "$manifest") == "$sector" ]]
+    target_layout=$(lsblk -dnro PTTYPE "$disk")
+    [[ $target_layout == "$layout" || ( $layout == mbr && $target_layout == dos ) ]]
+else
+    check_geometry "$size" "$sector" "$source_size" "$table" "$layout"
+fi
 source_disk=$(jq -er .source_disk "$manifest")
 [[ $source_disk =~ ^/dev/(sd[a-z]+|vd[a-z]+|nvme[0-9]+n[0-9]+)$ ]]
 sed -i -e '/^device:/d' -e '/^last-lba:/d' "$table"
@@ -32,26 +40,37 @@ for ((i=0;i<count;i++)); do
     sectors=$(awk -v dev="$dst" '$1==dev {sub(/^.*size= */,"");sub(/,.*/,"");print $1}' "$table")
     [[ $sectors =~ ^[0-9]+$ ]]
     ((sectors*sector == $(jq -er ".partitions[$i].size_bytes" "$manifest")))
+    if ((MIST_PARTITION)); then
+        [[ -b $dst && $fs != raw && $fs != swap ]]
+        [[ $(lsblk -dnro FSTYPE "$dst") == "$fs" && $(blockdev --getsize64 "$dst") == "$((sectors*sector))" ]]
+        type=$(awk -v dev="$dst" '$1==dev {sub(/^.*type= */,"");sub(/,.*/,"");print tolower($1)}' "$table")
+        actual=$(sfdisk --part-type "$disk" "$num")
+        [[ -n $type && $type == "${actual,,}" ]]
+    fi
 done
-[[ $(grep -c '^/dev/' "$table") == "$count" ]]
-sfdisk --no-act --wipe never "$disk" < "$table"
-if [[ $layout == mbr ]]; then
-    get "deploy/$MIST_IMAGE_SLUG/mbr_backup.bin" > /run/mbr
-    [[ $(stat -c %s /run/mbr) == 1048576 ]]
+if ((!MIST_PARTITION)); then
+    [[ $(grep -c '^/dev/' "$table") == "$count" ]]
+    sfdisk --no-act --wipe never "$disk" < "$table"
+    if [[ $layout == mbr ]]; then
+        get "deploy/$MIST_IMAGE_SLUG/mbr_backup.bin" > /run/mbr
+        [[ $(stat -c %s /run/mbr) == 1048576 ]]
+    fi
 fi
 report_progress active 0 0 0 "$total"
 wait_partition 1
 heartbeat 0 >/dev/null
-sfdisk --wipe always --wipe-partitions always "$disk" < "$table"
-if [[ $layout == mbr ]]; then
-    dd if=/run/mbr of="$disk" bs=446 count=1 conv=notrunc status=none
-    first=$(sfdisk -J "$disk" | jq -er '[.partitiontable.partitions[].start]|min')
-    if ((first*sector>=1048576)); then
-        dd if=/run/mbr of="$disk" bs="$sector" skip=1 seek=1 conv=notrunc status=none
+if ((!MIST_PARTITION)); then
+    sfdisk --wipe always --wipe-partitions always "$disk" < "$table"
+    if [[ $layout == mbr ]]; then
+        dd if=/run/mbr of="$disk" bs=446 count=1 conv=notrunc status=none
+        first=$(sfdisk -J "$disk" | jq -er '[.partitiontable.partitions[].start]|min')
+        if ((first*sector>=1048576)); then
+            dd if=/run/mbr of="$disk" bs="$sector" skip=1 seek=1 conv=notrunc status=none
+        fi
     fi
+    partprobe "$disk"
+    udevadm settle --timeout=15
 fi
-partprobe "$disk"
-udevadm settle --timeout=15
 done_bytes=0
 for ((i=0;i<count;i++)); do
     num=$(jq -er ".partitions[$i].number" "$manifest")
@@ -75,7 +94,7 @@ for ((i=0;i<count;i++)); do
     done_bytes=$((done_bytes+compressed))
 done
 sync
-if [[ $MIST_RESIZABLE == true ]] && ((size > source_size)); then
+if ((!MIST_PARTITION)) && [[ $MIST_RESIZABLE == true ]] && ((size > source_size)); then
     resize_last_partition "$disk" "$layout" "$manifest"
 fi
 report_progress completed 100 0 "$total" "$total"

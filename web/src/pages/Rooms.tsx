@@ -292,7 +292,7 @@ export function Rooms({ rooms, images, interfaces, mcastDefaults, onRefresh, onN
             <select value={defaultImageID} onChange={(e) => setDefaultImageID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
               <option value="">— None —</option>
               {images.map((img) => (
-                <option key={img.id} value={img.id}>{img.name}</option>
+                <option key={img.id} value={img.id}>{img.name}{img.partition_number ? ` · partition ${img.partition_number}` : ""}</option>
               ))}
             </select>
           </div>
@@ -307,12 +307,12 @@ export function Rooms({ rooms, images, interfaces, mcastDefaults, onRefresh, onN
         <form onSubmit={launchMulticast} className="space-y-3">
           <div className="grid grid-cols-2 gap-3 text-xs"><label>Session name<input className="field" maxLength={100} required value={sessionName} onChange={e=>setSessionName(e.target.value)}/></label>
           <label>UDP base port<input type="number" min={1024} step={2} placeholder="Automatic" className="field" value={port} onChange={e=>setPort(e.target.value)}/></label></div>
-          <p className="text-xs text-amber-700 dark:text-amber-300">Deploy overwrites the fixed disk of each participating workstation.</p>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" required />Overwrite the selected disk or partition on each participating workstation</label>
           <div>
             <label className="block text-xs font-medium mb-1">Image</label>
             <select required value={mcastImageID} onChange={(e) => setMcastImageID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
               {images.map((img) => (
-                <option key={img.id} value={img.id}>{img.name}</option>
+                <option key={img.id} value={img.id}>{img.name}{img.partition_number ? ` · partition ${img.partition_number}` : ""}</option>
               ))}
             </select>
           </div>
@@ -370,10 +370,11 @@ export function Rooms({ rooms, images, interfaces, mcastDefaults, onRefresh, onN
             <label className="block text-xs font-medium mb-1">Select Image</label>
             <select required value={batchImageID} onChange={(e) => setBatchImageID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
               {images.map((i) => (
-                <option key={i.id} value={i.id}>{i.name}</option>
+                <option key={i.id} value={i.id}>{i.name}{i.partition_number ? ` · partition ${i.partition_number}` : ""}</option>
               ))}
             </select>
           </div>
+          {batchRoom?.mode === "unicast" && <label className="flex items-center gap-2 text-sm"><input type="checkbox" required />Overwrite the selected disk or partition on each enabled workstation</label>}
           {batchRoom?.mode === "unicast" && (
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={batchWake} onChange={(e) => setBatchWake(e.target.checked)} />

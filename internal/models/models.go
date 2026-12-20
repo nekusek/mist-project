@@ -85,9 +85,10 @@ type ImagePartition struct {
 }
 
 type ImageManifest struct {
-	Generation int64             `json:"generation,omitempty"`
-	SHA256     map[string]string `json:"sha256,omitempty"`
-	SectorSize int               `json:"sector_size,omitempty"`
+	PartitionNumber int               `json:"partition_number,omitempty"`
+	Generation      int64             `json:"generation,omitempty"`
+	SHA256          map[string]string `json:"sha256,omitempty"`
+	SectorSize      int               `json:"sector_size,omitempty"`
 
 	SchemaVersion int              `json:"schema_version"`
 	DiskLayout    string           `json:"disk_layout"`
@@ -98,6 +99,7 @@ type ImageManifest struct {
 }
 
 type Image struct {
+	PartitionNumber int            `json:"partition_number,omitempty"`
 	ID              int64          `json:"id"`
 	Name            string         `json:"name"`
 	Slug            string         `json:"slug"`

@@ -267,8 +267,8 @@ export function Settings({ interfaces, onNotify }: Props) {
             <input required value={newUsername} onChange={(e) => setNewUsername(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">Password (min 6 chars)</label>
-            <input required minLength={6} type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+            <label className="block text-xs font-medium mb-1">Password (8–72 bytes)</label>
+            <input required minLength={8} type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setUserModal(false)} className="px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer">Cancel</button>
@@ -293,8 +293,8 @@ export function Settings({ interfaces, onNotify }: Props) {
           className="space-y-3"
         >
           <div>
-            <label className="block text-xs font-medium mb-1">New Password (min 6 chars)</label>
-            <input required minLength={6} type="password" value={pwVal} onChange={(e) => setPwVal(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+            <label className="block text-xs font-medium mb-1">New Password (8–72 bytes)</label>
+            <input required minLength={8} type="password" value={pwVal} onChange={(e) => setPwVal(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setPwUser(null)} className="px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer">Cancel</button>

@@ -1,0 +1,132 @@
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/mist-project/mist/internal/config"
+	"github.com/mist-project/mist/internal/db"
+	"github.com/mist-project/mist/internal/models"
+	"github.com/mist-project/mist/internal/multicast"
+	"github.com/mist-project/mist/internal/storage"
+	"github.com/mist-project/mist/internal/updater"
+	"github.com/mist-project/mist/internal/ws"
+)
+
+func TestBootAndTaskPermissions(t *testing.T) {
+	dir := t.TempDir()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("MIST_DATA_DIR", dir)
+	cfg, err := config.Load(filepath.Join(dir, "config.json"))
+	must(err)
+	store, err := db.Open(cfg.DBPath)
+	must(err)
+	defer store.Close()
+	st, err := storage.New(cfg.ImagesDir, cfg.TFTPDir)
+	must(err)
+	hub := ws.NewHub()
+	mc := multicast.NewManager(store, st, hub, 9000)
+	defer mc.Shutdown()
+	s := NewServer(cfg, store, st, mc, hub, updater.New("", "dev"), "dev")
+	router := s.Router()
+	var cookie *http.Cookie
+	call := func(method, path, data, token string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, "http://mist.test/api/v1/"+path, strings.NewReader(data))
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Mist-Task-Token", token)
+		req.Header.Set("X-Mist-Agent-Token", token)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("%s %s got %d want %d", method, path, w.Code, want)
+		}
+		return w
+	}
+	call("GET", "tasks", "", "", 401)
+	user := fmt.Sprintf(`{"username":"teacher","password":%q}`, cfg.JWTSecret[:22])
+	cookie = call("POST", "auth/setup", user, "", 201).Result().Cookies()[0]
+	call("POST", "auth/setup", user, "", 409)
+	call("GET", "tasks", "", "", 200)
+	bad := httptest.NewRequest("POST", "http://mist.test/api/v1/hosts", nil)
+	bad.AddCookie(cookie)
+	bad.Header.Set("Origin", "http://other.test")
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, bad)
+	if w.Code != 403 {
+		t.Fatal("cross-origin write allowed")
+	}
+	passwordHash, err := HashPassword(cfg.JWTSecret)
+	must(err)
+	_, err = store.CreateUser("reader", passwordHash, "viewer")
+	must(err)
+	cookie = call("POST", "auth/login", fmt.Sprintf(`{"username":"reader","password":%q}`, cfg.JWTSecret), "", 200).Result().Cookies()[0]
+	call("GET", "tasks", "", "", 200)
+	call("POST", "hosts", "{}", "", 403)
+	call("GET", "users", "", "", 403)
+	cookie = nil
+	const mac = "52:54:00:11:44:55"
+	boot := call("GET", "ipxe/boot?mac="+mac, "", "", 200).Body.String()
+	if strings.Contains(boot, cfg.AgentToken) {
+		t.Fatal("server secret in public script")
+	}
+	match := regexp.MustCompile(`mist_agent_token=([^[:space:]]+)`).FindStringSubmatch(boot)
+	if len(match) < 2 {
+		t.Fatal("registration ticket missing")
+	}
+	register := `{"primary_mac":"52:54:00:11:44:55","nics":[{"mac_address":"52:54:00:11:44:56"}]}`
+	call("POST", "agent/register", register, cfg.AgentToken, 401)
+	call("POST", "agent/register", register, match[1], 200)
+	call("POST", "agent/register", register, match[1], 200)
+	call("POST", "agent/register", `{"primary_mac":"52:54:00:11:44:57"}`, match[1], 403)
+	hosts, err := store.ListHosts(nil)
+	must(err)
+	if len(hosts) != 1 {
+		t.Fatal("duplicate workstation")
+	}
+	img, err := store.CreateImage(&models.Image{Name: "disk"})
+	must(err)
+	task, err := store.CreateTask("capture", hosts[0].ID, nil, img.ID, nil)
+	must(err)
+	path := fmt.Sprintf("agent/tasks/%d/", task.ID)
+	claim := s.grant("claim", mac, task.ID)
+	call("POST", path+"claim", "", match[1], 401)
+	var v struct{ Token string }
+	must(json.Unmarshal(call("POST", path+"claim", "", claim, 200).Body.Bytes(), &v))
+	call("POST", path+"claim", "", claim, 409)
+	call("GET", "stream/manifest/disk", "", v.Token, 401)
+	call("PUT", "stream/capture/wrong/p1.partclone.zst", "test", v.Token, 401)
+	call("PUT", "stream/capture/disk/config.json", "test", v.Token, 400)
+	call("PUT", "stream/capture/disk/p1.partclone.zst", "test", v.Token, 200)
+	call("PUT", "stream/capture/disk/partition_table.sfdisk", "table", v.Token, 200)
+	manifest := `{"schema_version":1,"disk_layout":"gpt","disk_size_bytes":2048,"source_disk":"/dev/vda","sector_size":512,"compression":"zstd","partitions":[{"number":1,"filesystem":"ext4","size_bytes":512,"compressed_bytes":4,"file_name":"p1.partclone.zst"}]}`
+	call("POST", "stream/capture/disk/manifest", manifest, v.Token, 200)
+	img, err = store.GetImage(img.ID)
+	must(err)
+	_, err = st.VerifiedManifest(t.Context(), img, true)
+	must(err)
+	file, err := st.ImageFilePath(storage.Generation(img), "p1.partclone.zst")
+	must(err)
+	must(os.WriteFile(file, []byte("fail"), 0600))
+	if _, err = st.VerifiedManifest(t.Context(), img, true); err == nil {
+		t.Fatal("changed file passed SHA256 verification")
+	}
+	must(store.CancelTask(task.ID))
+	call("POST", path+"heartbeat", "", v.Token, 403)
+	call("POST", path+"progress", `{"status":"completed"}`, v.Token, 401)
+}

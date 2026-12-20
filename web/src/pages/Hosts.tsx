@@ -450,7 +450,7 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
         }catch(e){onNotify(String(e),"error")}
        }}>
         <label>Session name<input className="field" name="name" required maxLength={100}/></label>
-        <label>Image<select name="image_id" required className="field"><option value="">Select a captured image</option>{images.filter(i=>i.captured_at&&i.is_enabled).map(i=><option key={i.id} value={i.id}>{i.name}</option>)}</select></label>
+        <label>Image<select name="image_id" required className="field"><option value="">Select a captured image</option>{images.filter(i=>i.captured_at&&i.is_enabled).map(i=><option key={i.id} value={i.id}>{i.name}{i.partition_number ? ` · partition ${i.partition_number}` : ""}</option>)}</select></label>
         <div className="grid grid-cols-2 gap-3">
           <label>Interface<select name="interface" className="field" defaultValue={defaults?.interface}><option value="">Auto</option>{interfaces.map(n=><option key={n.name}>{n.name}</option>)}</select></label>
           <label>Multicast group<input className="field" name="mcast_addr" defaultValue="239.10.10.10"/></label>
@@ -462,7 +462,7 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
         <label>Bitrate limit<input className="field" name="max_bitrate" placeholder="Unlimited" defaultValue={defaults?.max_bitrate}/></label>
         <label><input type="checkbox" name="wake_hosts" defaultChecked/> Send Wake-on-LAN</label>
         <div className="max-h-24 overflow-auto">{hosts.filter(h=>selectedIDs.includes(h.id)).map(h=>h.name).join(", ")}</div>
-        <label><input type="checkbox" required/> Overwrite disks on {selectedIDs.length} selected workstations</label>
+        <label><input type="checkbox" required/> Overwrite the disk or partition on {selectedIDs.length} selected workstations</label>
         <button className="bg-indigo-600 text-white rounded-lg py-2">Start multicast</button>
        </form>
       </Modal>
@@ -684,7 +684,7 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
               <select value={imageID} onChange={(e) => setImageID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
                 <option value="">Inherit Room Default</option>
                 {images.map((i) => (
-                  <option key={i.id} value={i.id}>{i.name}</option>
+                  <option key={i.id} value={i.id}>{i.name}{i.partition_number ? ` · partition ${i.partition_number}` : ""}</option>
                 ))}
               </select>
             </div>
@@ -753,11 +753,11 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
       >
         <form onSubmit={submitTask} className="space-y-3">
           <div>
-            <label className="flex items-center gap-2 text-sm mb-3"><input type="checkbox" required />{taskModal?.mode === "deploy" ? "Overwrite the target disk on this workstation" : "Publish a new capture of this workstation"}</label>
+            <label className="flex items-center gap-2 text-sm mb-3"><input type="checkbox" required />{taskModal?.mode === "deploy" ? "Overwrite the disk or partition on this workstation" : "Publish a new capture of this workstation"}</label>
             <label className="block text-xs font-medium mb-1">Image</label>
             <select required value={taskImageID} onChange={(e) => setTaskImageID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
               {images.map((i) => (
-                <option key={i.id} value={i.id}>{i.name}{i.is_protected ? " (Protected)" : ""}</option>
+                <option key={i.id} value={i.id}>{i.name}{i.partition_number ? ` · partition ${i.partition_number}` : ""}{i.is_protected ? " (Protected)" : ""}</option>
               ))}
             </select>
           </div>
@@ -812,7 +812,7 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
                 <label className="block text-xs font-medium mb-1">Image</label>
                 <select required value={batchImageID} onChange={(e) => setBatchImageID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
                   {images.map((i) => (
-                    <option key={i.id} value={i.id}>{i.name}</option>
+                    <option key={i.id} value={i.id}>{i.name}{i.partition_number ? ` · partition ${i.partition_number}` : ""}</option>
                   ))}
                 </select>
               </div>
@@ -821,7 +821,7 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
                 Wake selected hosts via WoL
               </label>
               <p>{hosts.filter(h=>selectedIDs.includes(h.id)).map(h=>h.name).join(", ")}</p>
-              <label className="flex items-center gap-2 text-sm"><input required type="checkbox" />Overwrite the disks on these workstations</label>
+              <label className="flex items-center gap-2 text-sm"><input required type="checkbox" />Overwrite the disk or partition on these workstations</label>
             </>
           ) : (
             <div>
