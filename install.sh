@@ -1,8 +1,26 @@
 #!/usr/bin/env bash
-# Build the checked-out Mist tree. The standalone release installer stays POSIX sh.
+# Default to one pinned lab package. Local source builds require --source.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 MIST_INSTALL_LIBRARY=1 source ./scripts/install.sh
+
+LAB_TAG=lab-f6b1a61
+LAB_ARCHIVE=mist-$LAB_TAG-amd64.tar.gz
+LAB_SHA256=7d2b8a191482baf5822750a24a5e53696504e149c05a95d9fe0baf1699eaa8c0
+
+download_lab() {
+    step "Downloading Mist $LAB_TAG (39 MiB) and verifying SHA256" "Pobieranie Mist $LAB_TAG (39 MiB) i weryfikacja SHA256"
+    BASE="https://github.com/nekusek/mist-project/releases/download/$LAB_TAG"
+    unset MIST_ASSET_DIR
+    fetch "$LAB_ARCHIVE" || die 'Download failed. Retry or use --source for a slow local build.' \
+        'Pobieranie nie powiodło się. Spróbuj ponownie lub użyj --source do długiej kompilacji lokalnej.'
+    # The checkout pins the digest independently of the files on the release server.
+    local archive="$TMP_DIR/$LAB_ARCHIVE"
+    [[ $(sha256sum <"$archive") == "$LAB_SHA256  -" ]] || \
+        die 'Invalid archive SHA256. Refusing to unpack.' 'Błędna suma SHA256. Przerywam przed rozpakowaniem.'
+    tar --no-same-owner -xzf "$archive" -C "$TMP_DIR" mist-lab/assets
+    MIST_ASSET_DIR="$TMP_DIR/mist-lab/assets"
+}
 
 source_packages() {
     local deps=(cpio zstd kmod)
@@ -37,4 +55,9 @@ build_checkout() {
     )
 }
 
-main --checkout "$@" </dev/null
+case "${1:-}" in
+    --source) shift; main --checkout "$@" </dev/null ;;
+    --help|-h) echo 'sudo bash install.sh [--source] [--check | --plan]'
+               echo 'Default / domyślnie: Mist Lab amd64 • --source: local build / kompilacja lokalna' ;;
+    *) main --lab "$@" </dev/null ;;
+esac

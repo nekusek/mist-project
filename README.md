@@ -25,12 +25,12 @@ sudo bash install.sh
 
 Choose **1 Polski** or **2 English**. Run `bash install.sh --plan` to preview your choices without installing packages or entering a password. The preview needs `ip` and `ss` from iproute2. Use `bash install.sh --check` for system and address detection.
 
-* Standard setup asks about PXE, multicast, HTTP, storage, DHCP and the administrator. Advanced setup also selects the first of 100 multicast UDP ports and the number of parallel kernel and iPXE build jobs.
+* Standard setup asks about PXE, multicast, HTTP, storage, DHCP and the administrator. Advanced setup also selects the first of 100 multicast UDP ports and, for source builds only, the number of parallel build jobs.
 * Keep `external` for a school DHCP server that already supplies boot options. Use `proxy` to have Mist supply boot options only. Choose `dhcp` solely on an isolated VLAN with no other DHCP server. Type `DHCP` to confirm and supply a lease range. Optional gateway and DNS addresses must be outside the pool.
-* Review the plan before confirming. Minimal systems may ask to install network tools first. The installer uses APT for dependencies, including Docker if needed. Docker may change firewall rules. Allow several GB of disk space for images and the build cache. The first build includes a full kernel compilation.
-* Docker builds the checked-out console, server and boot files. Follow live output and the private log under `/var/log/mist-install.*`. The final report includes the panel URL, boot files and firewall guidance. Existing installations are preserved. This command does not upgrade them.
+* Review the plan before confirming. Minimal systems may ask to install network tools first. The default installer downloads the [Mist Lab f6b1a61 pre-release](https://github.com/nekusek/mist-project/releases/tag/lab-f6b1a61) for amd64 (about 39 MiB). It checks the SHA256 pinned in the checkout before extraction, then verifies each asset. A failed download or checksum stops installation. This path requires neither Docker nor a compiler.
+* Follow live output and the private log under `/var/log/mist-install.*`. The final report includes the panel URL, boot files and firewall guidance. Existing installations are preserved. This command does not upgrade them.
 
-The root `install.sh` builds local sources. The standalone `scripts/install.sh` below installs prebuilt files and defaults to GitHub Releases when no local directory is given. [Polska instrukcja instalacji](deploy/docs/operations-pl.md).
+Use `sudo bash install.sh --source` to build the actual checkout, including any code changes since the pinned build. This slower path installs Docker if needed and compiles the kernel. Allow several GB of space. Docker may change firewall rules. The standalone `scripts/install.sh` below is for separately prepared files. Without a local asset directory it uses the latest stable release, which may be older. [Polska instrukcja instalacji](deploy/docs/operations-pl.md).
 
 ## Build a local installation set
 

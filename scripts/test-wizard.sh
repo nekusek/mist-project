@@ -21,12 +21,14 @@ chmod +x "$tmp/ip" "$tmp/ss"
 export PATH="$tmp:$PATH"
 unset MIST_LANG MIST_NONINTERACTIVE
 for lang in 1 2; do
-    printf '%s\n' "$lang" 2 '' '' '' 8081 /images 2 12000 3 operator >"$tmp/answers"
+    printf '%s\n' "$lang" 2 '' '' '' 8081 /images 2 12000 operator >"$tmp/answers"
     script -qec 'bash install.sh --plan' /dev/null <"$tmp/answers" >"$tmp/result"
     grep -F '1  Polski    2  English' "$tmp/result"
     grep -F 'http://192.0.2.10:8081' "$tmp/result"
     grep -F 'ens18  (proxy)' "$tmp/result"
     grep -F 'UDP 12000-12099' "$tmp/result"
+    grep -F 'lab-f6b1a61' "$tmp/result"
+    grep -F 'operator' "$tmp/result"
     grep -F '/images' "$tmp/result"
     if [ "$lang" = 1 ]; then grep 'Tylko podgląd' "$tmp/result"; else grep 'Preview only' "$tmp/result"; fi
 done
@@ -44,7 +46,10 @@ reject() {
 reject MIST_SERVER_IP=192.0.2.11
 reject MIST_MCAST_BASE_PORT=1025
 reject MIST_IMAGES_DIR=/etc
-reject MIST_JOBS=0
+MIST_JOBS=3 bash install.sh --source --plan >"$tmp/result"
+grep '3 jobs' "$tmp/result"
+if MIST_JOBS=0 bash install.sh --source --plan >"$tmp/result" 2>&1; then exit 1; fi
+grep 'Invalid job count' "$tmp/result"
 reject BUSY=1
 export MIST_PXE_MODE=dhcp MIST_DHCP_START=192.0.2.20 MIST_DHCP_END=192.0.2.99
 reject MIST_CONFIRM_DHCP=no
@@ -54,3 +59,14 @@ reject MIST_DHCP_DNS=invalid
 reject MIST_DHCP_START=192.0.2.5
 bash install.sh --plan >"$tmp/result"
 grep '192.0.2.20 - 192.0.2.99' "$tmp/result"
+
+# A bad package must fail before extraction. No network or root access needed.
+(
+    source ./install.sh --check
+    TMP_DIR=$tmp
+    fetch() { printf 'invalid package' >"$TMP_DIR/$1"; }
+    tar() { touch "$tmp/unpacked"; }
+    if (download_lab) >"$tmp/result" 2>&1; then exit 1; fi
+    grep 'Invalid archive SHA256' "$tmp/result"
+    test ! -e "$tmp/unpacked"
+)

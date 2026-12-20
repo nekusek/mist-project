@@ -245,7 +245,9 @@ configure() {
             jobs=$(ask 'Parallel build jobs (1-64)' 'Równoległe zadania kompilacji (1-64)' "$jobs")
         fi
     fi
-    case "$jobs" in [1-9]|[1-5][0-9]|6[0-4]) ;; *) die 'Invalid job count' 'Błędna liczba zadań';; esac
+    if [ "${source_build:-0}" = 1 ]; then
+        case "$jobs" in [1-9]|[1-5][0-9]|6[0-4]) ;; *) die 'Invalid job count' 'Błędna liczba zadań';; esac
+    fi
     case "$mcast_port" in ''|0*|*[!0-9]*) die 'Invalid UDP port' 'Błędny port UDP';; esac
     [ "$mcast_port" -ge 1024 ] && [ "$mcast_port" -le 65436 ] && [ $((mcast_port % 2)) -eq 0 ] || die 'Choose an even port in 1024-65436' 'Wybierz parzysty port od 1024 do 65436'
     mcast_last=$((mcast_port+99))
@@ -268,6 +270,9 @@ summary() {
             "  Kod lokalny  Docker, cpio, zstd, kmod, iPXE, Linux, Alpine, React, Go ($jobs zadań)"
         msg 'Docker may change host firewall rules. Allow several GB of free disk space.' \
             'Docker może zmienić reguły zapory hosta. Zapewnij kilka GB wolnego miejsca.'
+    elif [ "$lab_build" = 1 ]; then
+        msg "  Mist Lab     $LAB_TAG · 39 MiB · prebuilt amd64 · no Docker" \
+            "  Mist Lab     $LAB_TAG · 39 MiB · gotowe pliki amd64 · bez Dockera"
     else
         msg "  Assets       ${MIST_ASSET_DIR:-$BASE}" "  Pliki        ${MIST_ASSET_DIR:-$BASE}"
     fi
@@ -442,10 +447,13 @@ cleanup() {
 }
 
 main() {
-    source_build=0
+    source_build=0 lab_build=0
     current=0 total=5
     if [ "${1:-}" = --checkout ] && command -v build_checkout >/dev/null; then
         source_build=1 total=7
+        shift
+    elif [ "${1:-}" = --lab ] && command -v download_lab >/dev/null; then
+        lab_build=1 total=6
         shift
     fi
     action=${1:-install}
@@ -468,6 +476,9 @@ main() {
     INIT_SYS=$(detect_init)
     printf 'Mist Project  /  %s  /  %s  /  %s\n\n' "$DISTRO" "$ARCH" "$INIT_SYS"
     if [ "$action" = --check ]; then show_addresses; return 0; fi
+    if [ "$lab_build" = 1 ] && [ "$ARCH" != amd64 ]; then
+        die 'Mist Lab requires amd64.' 'Mist Lab wymaga architektury amd64.'
+    fi
     if [ "$action" = install ]; then
         [ "$(id -u)" -eq 0 ] || die 'Run as root' 'Uruchom jako root'
         if [ -e /etc/mist/config.json ]; then
@@ -522,6 +533,8 @@ main() {
     if [ "$source_build" = 1 ]; then
         (umask 022; source_packages)
         build_checkout
+    elif [ "$lab_build" = 1 ]; then
+        download_lab
     fi
     stage
     install_files
