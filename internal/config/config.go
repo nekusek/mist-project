@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net"
 	"net/url"
 	"os"
@@ -225,4 +226,43 @@ func (c *Config) WriteChain() error {
 	}
 	data := "#!ipxe\nchain --autofree " + strings.TrimRight(c.PublicURL, "/") + "/api/v1/ipxe/boot?mac=${netX/mac}&bootif=${netX/mac}&arch=${buildarch}&mode=${platform}\n"
 	return replace(filepath.Join(c.TFTPDir, "mist.ipxe"), []byte(data), 0644)
+}
+
+// AddStoragePath saves just the new location. Reject stale in-memory storage
+// settings rather than overwriting locations edited manually since startup.
+func (c *Config) AddStoragePath(name, dir string) error {
+	raw, err := os.ReadFile(c.ConfigFile)
+	if err != nil {
+		return err
+	}
+	var values map[string]json.RawMessage
+	if err = json.Unmarshal(raw, &values); err != nil || values == nil {
+		return errors.New("invalid config")
+	}
+	var paths map[string]string
+	if data, ok := values["storage_paths"]; ok {
+		if err = json.Unmarshal(data, &paths); err != nil {
+			return err
+		}
+	}
+	if !maps.Equal(c.StoragePaths, paths) || paths[name] != "" {
+		return errors.New("storage configuration changed")
+	}
+	if paths == nil {
+		paths = map[string]string{}
+	}
+	paths[name] = dir
+	values["storage_paths"], err = json.Marshal(paths)
+	if err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(values, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err = replace(c.ConfigFile, data, 0600); err != nil {
+		return err
+	}
+	c.StoragePaths = paths
+	return nil
 }

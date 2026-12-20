@@ -14,14 +14,26 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { GroupEditor, GroupSelect } from "../components/HostGroups";
 import { api } from "../api/client";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { Modal } from "../components/Modal";
-import type { NetInterfaceInfo, MulticastDefaults, DiskImage, Host, NotifyFn, Snapin, Task } from "../types";
+import type {
+  NetInterfaceInfo,
+  MulticastDefaults,
+  DiskImage,
+  Host,
+  HostGroup,
+  NotifyFn,
+  Snapin,
+  Task,
+} from "../types";
 import { formatBytes, statusColor } from "../utils/format";
 
 export type HostAction = "new" | "import" | "deploy" | "capture" | "multicast";
 interface Props {
+  groups: HostGroup[];
+  manageGroups: boolean;
   intent?: HostAction;
   interfaces: NetInterfaceInfo[];
   defaults: MulticastDefaults | null;
@@ -34,6 +46,8 @@ interface Props {
 }
 
 export function Hosts({
+  groups,
+  manageGroups,
   interfaces,
   defaults,
   hosts,
@@ -92,7 +106,17 @@ export function Hosts({
       .catch(() => setHostSnapinIDs([]));
   }, [inspecting]);
 
+  const [groupID, setGroupID] = useState(0);
+  const [pickerGroup, setPickerGroup] = useState(0);
+  const activeGroup = groups.find((g) => g.id === groupID);
+  const selectGroup = (id: number) => {
+    setSearch("");
+    setGroupID(id);
+    setPage(0);
+    setSelectedIDs([]);
+  };
   const filtered = hosts.filter((h) => {
+    if (groupID && !activeGroup?.host_ids.includes(h.id)) return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -116,6 +140,7 @@ export function Hosts({
     setPage(0);
     setSelectedIDs([]);
   }, [search]);
+  const enabledIDs = filtered.filter((h) => h.enabled).map((h) => h.id);
   const allSelected = filtered.length > 0 && filtered.every((h) => selectedIDs.includes(h.id));
   const toggleSelectAll = () => {
     if (allSelected) {
@@ -286,6 +311,49 @@ export function Hosts({
         </div>
       </div>
 
+      {(manageGroups || groups.length > 0) && (
+        <div className="flex items-center gap-2 flex-wrap">
+          <GroupSelect groups={groups} value={groupID} onChange={selectGroup} />
+          {manageGroups && (
+            <GroupEditor
+              active={activeGroup}
+              hosts={hosts}
+              selected={selectedIDs}
+              onRefresh={onRefresh}
+              onChange={selectGroup}
+              onNotify={onNotify}
+            />
+          )}
+          {activeGroup && manageGroups && (
+            <>
+              <button
+                className="primary"
+                disabled={!enabledIDs.length || !deployable.length}
+                onClick={() => {
+                  setSelectedIDs(enabledIDs);
+                  setBatchImageID("");
+                  setBatchWake(true);
+                  setBatchModal(true);
+                }}
+              >
+                <Download size={15} />
+                {tr("Deploy to group")} ({enabledIDs.length})
+              </button>
+              <button
+                className="secondary"
+                disabled={!enabledIDs.length || !deployable.length}
+                onClick={() => {
+                  setSelectedIDs(enabledIDs);
+                  setMulti(true);
+                }}
+              >
+                Multicast ({enabledIDs.length})
+              </button>
+              <small className="text-slate-500">{tr("Only enabled computers matching the filter")}</small>
+            </>
+          )}
+        </div>
+      )}
       {selectedIDs.length > 0 && (
         <div className="rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
           <span className="font-semibold text-indigo-700 dark:text-indigo-300">
@@ -306,7 +374,7 @@ export function Hosts({
               <Power className="w-3.5 h-3.5" /> {tr("Wake Selected")}{" "}
             </button>
             <button
-              disabled={images.length === 0}
+              disabled={!deployable.length}
               onClick={() => {
                 setBatchImageID("");
                 setBatchWake(true);
@@ -577,6 +645,9 @@ export function Hosts({
             <p>
               {picker === "capture" ? tr("Choose the source computer.") : tr("Choose destination computers.")}
             </p>
+            {picker !== "capture" && groups.length > 0 && (
+              <GroupSelect groups={groups} value={pickerGroup} onChange={setPickerGroup} />
+            )}
             {picker !== "capture" && (
               <button
                 className="text-indigo-600 underline"
@@ -590,14 +661,21 @@ export function Hosts({
                 {tr("Select all enabled hosts")}
               </button>
             )}
-            <div className="max-h-64 overflow-auto">
+            <div className="max-h-64 overflow-auto" key={pickerGroup}>
               {hosts
-                .filter((h) => h.enabled)
+                .filter(
+                  (h) =>
+                    h.enabled &&
+                    (!pickerGroup || groups.find((g) => g.id === pickerGroup)?.host_ids.includes(h.id)),
+                )
                 .map((h) => (
                   <label key={h.id} className="flex items-center gap-2 py-2 border-b border-slate-200">
                     <input
                       type={picker === "capture" ? "radio" : "checkbox"}
                       name="host"
+                      defaultChecked={
+                        !!pickerGroup && groups.find((g) => g.id === pickerGroup)?.host_ids.includes(h.id)
+                      }
                       value={h.id}
                       required={picker === "capture"}
                     />
@@ -612,7 +690,14 @@ export function Hosts({
           </form>
         )}
       </Modal>
-      <Modal title={tr("Multicast deployment")} open={multi} onClose={() => setMulti(false)}>
+      <Modal
+        title={tr("Multicast deployment")}
+        open={multi}
+        onClose={() => {
+          setMulti(false);
+          setSelectedIDs([]);
+        }}
+      >
         <form
           className="grid gap-3 text-xs"
           onSubmit={async (e) => {
@@ -941,7 +1026,7 @@ export function Hosts({
                     Wake-on-LAN
                   </button>
                   <button
-                    disabled={images.length === 0}
+                    disabled={!deployable.length}
                     onClick={() => openTask(inspecting, "deploy")}
                     className="rounded-xl bg-indigo-600 text-white py-2 font-medium cursor-pointer"
                   >
@@ -949,7 +1034,7 @@ export function Hosts({
                     {tr("Deploy")}{" "}
                   </button>
                   <button
-                    disabled={images.length === 0}
+                    disabled={!deployable.length}
                     onClick={() => openTask(inspecting, "capture")}
                     className="rounded-xl bg-amber-600 text-white py-2 font-medium cursor-pointer"
                   >
@@ -1203,7 +1288,10 @@ export function Hosts({
       <Modal
         title={tr("Deploy to {0} selected hosts", selectedIDs.length)}
         open={!!batchModal}
-        onClose={() => setBatchModal(false)}
+        onClose={() => {
+          setBatchModal(false);
+          setSelectedIDs([]);
+        }}
       >
         <form
           onSubmit={async (e) => {
@@ -1259,7 +1347,10 @@ export function Hosts({
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
-              onClick={() => setBatchModal(false)}
+              onClick={() => {
+                setBatchModal(false);
+                setSelectedIDs([]);
+              }}
               className="px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer"
             >
               {tr("Cancel")}

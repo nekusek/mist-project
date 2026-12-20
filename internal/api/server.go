@@ -99,6 +99,7 @@ func (s *Server) Router() http.Handler {
 			priv.Use(s.requireAdmin)
 
 			priv.Get("/ws", s.hub.HandleWS)
+			priv.Post("/storage", s.handleAttachVolume)
 			priv.Get("/storage", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.storage.Usage()) })
 			priv.Get("/dashboard", s.handleDashboard)
 			priv.Get("/bandwidth", s.handleBandwidth)
@@ -126,6 +127,11 @@ func (s *Server) Router() http.Handler {
 			priv.Post("/rooms/{id}/deploy-all", s.handleRoomDeployAll)
 			priv.Post("/rooms/{id}/assign-image", s.handleRoomAssignImage)
 			priv.Post("/rooms/{id}/clear-tasks", s.handleRoomClearTasks)
+
+			priv.Get("/host-groups", s.handleGroups)
+			priv.Post("/host-groups", s.handleGroups)
+			priv.Put("/host-groups/{id}", s.handleGroups)
+			priv.Delete("/host-groups/{id}", s.handleGroups)
 
 			priv.Get("/hosts", s.handleListHosts)
 			priv.Post("/hosts", s.handleCreateHost)

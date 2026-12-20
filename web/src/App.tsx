@@ -47,6 +47,7 @@ import type {
   Metrics,
   DiskImage,
   Host,
+  HostGroup,
   MulticastDefaults,
   MulticastSession,
   NetInterfaceInfo,
@@ -92,6 +93,7 @@ export function App() {
 
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
 
+  const [groups, setGroups] = useState<HostGroup[]>([]);
   const [hosts, setHosts] = useState<Host[]>([]);
   const [images, setImages] = useState<DiskImage[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -134,7 +136,7 @@ export function App() {
 
   const refreshAll = useCallback(async () => {
     try {
-      const [d, hs, im, tk, mc, sn, sc, au, bw, ifaces, st] = await Promise.all([
+      const [d, hs, im, tk, mc, sn, sc, au, bw, ifaces, st, gs] = await Promise.all([
         api.dashboard(),
         api.listHosts(),
         api.listImages(),
@@ -146,7 +148,9 @@ export function App() {
         api.bandwidth(),
         api.interfaces(),
         api.settings(),
+        api.listGroups(),
       ]);
+      setGroups(gs);
       setDashboard(d);
       setHosts(hs ?? []);
       setImages(im ?? []);
@@ -437,6 +441,8 @@ export function App() {
 
           {tab === "hosts" && (
             <Hosts
+              groups={jump ? [] : groups}
+              manageGroups={admin && !jump}
               key={visit}
               intent={intent}
               interfaces={interfaces}
@@ -451,6 +457,7 @@ export function App() {
           )}
           {tab === "images" && (
             <Images
+              admin={admin}
               key={visit}
               create={intent === "new"}
               images={jump ? images.filter((i) => i.name === jump.name) : images}

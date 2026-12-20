@@ -63,6 +63,20 @@ func TestBootAndTaskPermissions(t *testing.T) {
 	user := fmt.Sprintf(`{"username":"teacher","password":%q}`, cfg.JWTSecret[:22])
 	cookie = call("POST", "auth/setup", user, "", 201).Result().Cookies()[0]
 	call("POST", "auth/setup", user, "", 409)
+	must(cfg.Save(false))
+	extra := filepath.Join(cfg.DataDir, "storage", "extra")
+	must(os.MkdirAll(extra, 0750))
+	attachment := fmt.Sprintf(`{"name":"extra","path":%q}`, extra)
+	call("POST", "storage", `{"name":"extra","path":"/etc"}`, "", 400)
+	call("POST", "storage", attachment, "", 201)
+	call("POST", "storage", attachment, "", 409)
+	reloaded, err := config.Load(cfg.ConfigFile)
+	must(err)
+	if reloaded.StoragePaths["extra"] != extra || reloaded.JWTSecret != cfg.JWTSecret {
+		t.Fatal("storage not persisted or secrets changed")
+	}
+	_, err = st.Volume("extra")
+	must(err)
 	call("GET", "tasks", "", "", 200)
 	bad := httptest.NewRequest("POST", "http://mist.test/api/v1/hosts", nil)
 	bad.AddCookie(cookie)
@@ -79,6 +93,9 @@ func TestBootAndTaskPermissions(t *testing.T) {
 	cookie = call("POST", "auth/login", fmt.Sprintf(`{"username":"reader","password":%q}`, cfg.JWTSecret), "", 200).Result().Cookies()[0]
 	call("GET", "tasks", "", "", 200)
 	call("POST", "hosts", "{}", "", 403)
+	call("POST", "storage", attachment, "", 403)
+	call("POST", "host-groups", "{}", "", 403)
+	call("DELETE", "host-groups/1", "", "", 403)
 	call("GET", "users", "", "", 403)
 	cookie = nil
 	const mac = "52:54:00:11:44:55"

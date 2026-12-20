@@ -36,6 +36,7 @@ func (s *Store) GetPXESettings() models.PXESettings {
 		timeout = 8
 	}
 	return models.PXESettings{
+		Extended:       s.GetSetting("pxe_extended", "false") == "true",
 		Order:          s.GetSetting("pxe_order", ""),
 		MenuTitle:      s.GetSetting("pxe_menu_title", "Mist Project Boot Console"),
 		TimeoutSec:     timeout,

@@ -11,6 +11,7 @@ interface Props {
 
 export function PXEMenu({ onNotify, images }: Props) {
   const [pxe, setPXE] = useState<PXESettings>({
+    extended: false,
     menu_title: "Mist Project Boot Console",
     timeout_sec: 8,
     default_item: "local",
@@ -32,7 +33,7 @@ export function PXEMenu({ onNotify, images }: Props) {
     quickreg: "Quick host registration",
     fullreg: "Full host registration",
     inventory: "Update hardware inventory",
-    menu_capture: "Capture disk image",
+    menu_capture: "Capture image",
     menu_multicast: "Join multicast session",
     diag: "Hardware diagnostics",
     netinfo: "Network diagnostics",
@@ -49,10 +50,23 @@ export function PXEMenu({ onNotify, images }: Props) {
       : !captured
         ? tr("Capture and enable an image first.")
         : tr("Password required before image selection.");
-  const order = pxe.order ? pxe.order.split(",") : Object.keys(labels);
+  const allItems = pxe.order ? pxe.order.split(",") : Object.keys(labels);
+  // Keep the relative positions of hidden items when rearranging the compact menu.
+  const order = allItems.filter((id) => {
+    if (id === "local") return true;
+    if (id === "menu_deploy") return pxe.show_quick_image;
+    if (id === "menu_capture") return pxe.show_capture;
+    if (!pxe.extended) return false;
+    if (id === "diag") return pxe.show_diag;
+    if (id === "menu_multicast") return pxe.show_multicast && hasPassword;
+    return true;
+  });
+  const defaultItem = pxe.extended ? pxe.default_item : "local";
   const move = (i: number, offset: number) => {
-    const next = [...order];
-    [next[i], next[i + offset]] = [next[i + offset], next[i]];
+    const next = [...allItems];
+    const a = next.indexOf(order[i]),
+      b = next.indexOf(order[i + offset]);
+    [next[a], next[b]] = [next[b], next[a]];
     setPXE({ ...pxe, order: next.join(",") });
   };
   const [customBG, setCustomBG] = useState(false);
@@ -137,7 +151,8 @@ export function PXEMenu({ onNotify, images }: Props) {
             <div>
               <label className="block text-xs font-medium mb-1">{tr("Default Action")}</label>
               <select
-                value={pxe.default_item}
+                disabled={!pxe.extended}
+                value={defaultItem}
                 onChange={(e) => setPXE({ ...pxe, default_item: e.target.value })}
                 className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
               >
@@ -211,6 +226,14 @@ export function PXEMenu({ onNotify, images }: Props) {
             <label className="flex items-center gap-2">
               <input
                 type="checkbox"
+                checked={pxe.extended}
+                onChange={(e) => setPXE({ ...pxe, extended: e.target.checked })}
+              />
+              {tr("Extended menu")}
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
                 checked={pxe.use_background}
                 onChange={(e) => setPXE({ ...pxe, use_background: e.target.checked })}
               />{" "}
@@ -232,22 +255,26 @@ export function PXEMenu({ onNotify, images }: Props) {
               />{" "}
               {tr("Show Capture Disk Submenu")}{" "}
             </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={pxe.show_multicast}
-                onChange={(e) => setPXE({ ...pxe, show_multicast: e.target.checked })}
-              />{" "}
-              {tr("Show Active Multicast Join")}{" "}
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={pxe.show_diag}
-                onChange={(e) => setPXE({ ...pxe, show_diag: e.target.checked })}
-              />{" "}
-              {tr("Show Hardware & NIC Diagnostics")}{" "}
-            </label>
+            {pxe.extended && (
+              <>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={pxe.show_multicast}
+                    onChange={(e) => setPXE({ ...pxe, show_multicast: e.target.checked })}
+                  />{" "}
+                  {tr("Show Active Multicast Join")}{" "}
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={pxe.show_diag}
+                    onChange={(e) => setPXE({ ...pxe, show_diag: e.target.checked })}
+                  />{" "}
+                  {tr("Show Hardware & NIC Diagnostics")}{" "}
+                </label>
+              </>
+            )}
           </div>
 
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -292,38 +319,22 @@ export function PXEMenu({ onNotify, images }: Props) {
               <MonitorPlay className="w-4 h-4 text-sky-500" /> {tr("Boot menu preview")}{" "}
             </div>
             <div
-              className="relative rounded-xl overflow-hidden border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-slate-200 flex flex-col justify-between bg-cover bg-center"
+              className="relative rounded-xl overflow-hidden border border-slate-800 bg-slate-950 px-[9%] pt-[11%] pb-3 font-mono text-xs text-slate-200 flex flex-col justify-between bg-top bg-no-repeat bg-[length:100%_auto] min-h-64"
               style={
                 pxe.use_background
                   ? { backgroundImage: `url('/api/v1/ipxe/bg.png?v=${bgVersion}')` }
                   : undefined
               }
             >
-              <div className="space-y-1.5 bg-slate-950/75 p-4 rounded-lg border border-indigo-500/30 backdrop-blur-xs">
+              <div className="space-y-1.5 bg-[#0f172a] px-3 py-5 min-h-44">
                 <div className="text-center font-bold text-sky-400 text-sm mb-2">{pxe.menu_title}</div>
                 {order.map((id, i) => {
-                  const visible =
-                    (
-                      {
-                        menu_deploy: pxe.show_quick_image,
-                        menu_capture: pxe.show_capture && hasPassword,
-                        menu_multicast: pxe.show_multicast && hasPassword,
-                        diag: pxe.show_diag,
-                      } as Record<string, boolean>
-                    )[id] ?? true;
                   return (
                     <div
                       key={id}
-                      className={`px-2 py-0.5 flex gap-2 rounded ${id === pxe.default_item ? "bg-indigo-600" : ""} ${visible ? "" : "opacity-50"}`}
+                      className={`px-2 py-0.5 flex gap-2 rounded ${id === defaultItem ? "bg-indigo-600" : ""}`}
                     >
-                      <span className="mr-auto">
-                        {labels[id]}
-                        {visible
-                          ? id.startsWith("menu_") && hasPassword
-                            ? " [Password]"
-                            : ""
-                          : tr(" · hidden")}
-                      </span>
+                      <span className="mr-auto">{labels[id]}</span>
                       <button
                         type="button"
                         disabled={!i}
@@ -347,21 +358,28 @@ export function PXEMenu({ onNotify, images }: Props) {
               <div className="text-[11px] text-slate-400 text-center">
                 {" "}
                 {tr('Auto-booting "')}
-                {pxe.default_item}
+                {labels[defaultItem]}
                 {tr('" in')} {pxe.timeout_sec}
                 {tr("s...")}{" "}
               </div>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2">
-            <div className="flex items-center gap-2 text-sm font-semibold">
+          {!pxe.extended && (
+            <p className="text-xs text-slate-500">
+              {tr(
+                "Unregistered computers also show quick registration. Use the extended menu for diagnostics and other tools.",
+              )}
+            </p>
+          )}
+          <details className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2">
+            <summary className="flex items-center gap-2 text-sm font-semibold">
               <Code2 className="w-4 h-4 text-emerald-500" /> {tr("Saved iPXE script")}{" "}
-            </div>
+            </summary>
             <pre className="rounded-xl bg-slate-950 text-emerald-300 p-3 text-[11px] font-mono overflow-x-auto max-h-56">
               {preview}
             </pre>
-          </div>
+          </details>
         </div>
       </div>
     </div>

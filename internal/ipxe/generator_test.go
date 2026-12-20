@@ -58,7 +58,7 @@ func TestRenderMenuRichFOG(t *testing.T) {
 			{ID: 1, Name: "Ubuntu Lab", OSType: "linux", DiskLayout: "gpt", IsEnabled: true, CapturedAt: new(time.Time)},
 		},
 		PXE: models.PXESettings{
-			MenuTitle:      "School PXE",
+			Extended: true, MenuTitle: "School PXE",
 			TimeoutSec:     10,
 			DefaultItem:    "local",
 			ShowQuickImage: true,
@@ -106,5 +106,30 @@ func TestDeployEntry(t *testing.T) {
 	ctx.PXE.ShowQuickImage = false
 	if strings.Contains(RenderScript(ctx), "menu_deploy") {
 		t.Fatal("disabled deployment still visible")
+	}
+}
+
+func TestCompactMenu(t *testing.T) {
+	ctx := BootContext{Host: &models.Host{Name: "PC", Enabled: true}, PXE: models.PXESettings{
+		Order: strings.Join(items, ","), DefaultItem: "fullreg", ShowQuickImage: true, ShowCapture: true, ShowDiag: true, ShowMulticast: true, DeployPIN: "sample-hash"}}
+	for _, extended := range []bool{false, true} {
+		ctx.PXE.Extended = extended
+		script := RenderScript(ctx)
+		main, _, _ := strings.Cut(script, "choose --default")
+		if strings.Contains(script, "[Password]") || !strings.Contains(script, "item --secret mist_password") || !strings.Contains(main, "item menu_capture  Capture image") {
+			t.Fatal(script)
+		}
+		if extended {
+			if !strings.Contains(main, "item fullreg") || !strings.Contains(main, "item menu_multicast") {
+				t.Fatal(main)
+			}
+		} else if strings.Count(main, "\nitem ") != 5 || !strings.Contains(script, "choose --default local") || strings.Contains(script, "item shell") || strings.Contains(script, "item quickreg") {
+			t.Fatal(script)
+		}
+	}
+	ctx.PXE.Extended = false
+	ctx.Host = nil
+	if !strings.Contains(RenderScript(ctx), "item quickreg") {
+		t.Fatal("no way to register")
 	}
 }

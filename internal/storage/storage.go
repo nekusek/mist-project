@@ -17,6 +17,7 @@ import (
 )
 
 type Manager struct {
+	volumesMu sync.RWMutex
 	volumes   map[string]*Manager
 	ImagesDir string
 	TFTPDir   string

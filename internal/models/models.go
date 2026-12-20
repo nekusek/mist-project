@@ -224,6 +224,7 @@ type AuditLog struct {
 }
 
 type PXESettings struct {
+	Extended       bool   `json:"extended"`
 	Order          string `json:"order"`
 	MenuTitle      string `json:"menu_title"`
 	TimeoutSec     int    `json:"timeout_sec"`

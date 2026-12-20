@@ -174,3 +174,55 @@ func TestCheckLabUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestHostGroupMembership(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "groups.db")
+	store, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := store.CreateHost(&models.Host{Name: "PC1", PrimaryMAC: "52:54:00:11:44:55"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.CreateHost(&models.Host{Name: "PC2", PrimaryMAC: "52:54:00:11:44:56"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	group, err := store.SaveHostGroup(0, " Window ", []int64{second.ID, first.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.SaveHostGroup(group.ID, "Changed", []int64{first.ID, -1}); err == nil {
+		t.Fatal("invalid host accepted")
+	}
+	if _, err = store.SaveHostGroup(0, "window", []int64{first.ID}); err == nil {
+		t.Fatal("duplicate name accepted")
+	}
+	if _, err = store.SaveHostGroup(0, "Back", []int64{first.ID}); err != nil {
+		t.Fatal(err)
+	}
+	store.Close()
+	store, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	groups, err := store.ListHostGroups()
+	if err != nil || len(groups) != 2 || groups[1].Name != "Window" || len(groups[1].HostIDs) != 2 {
+		t.Fatalf("group edit was not atomic: %#v %v", groups, err)
+	}
+	if err = store.DeleteHost(first.ID); err != nil {
+		t.Fatal(err)
+	}
+	groups, err = store.ListHostGroups()
+	if err != nil || len(groups) != 2 || len(groups[0].HostIDs) != 0 || len(groups[1].HostIDs) != 1 || groups[1].HostIDs[0] != second.ID {
+		t.Fatalf("stale memberships: %#v %v", groups, err)
+	}
+	if err = store.DeleteHostGroup(group.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.GetHost(second.ID); err != nil {
+		t.Fatal(err)
+	}
+}

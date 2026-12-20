@@ -187,6 +187,7 @@ export interface AuditLog {
 }
 
 export interface PXESettings {
+  extended: boolean;
   order?:string;
   menu_title: string;
   timeout_sec: number;
@@ -276,4 +277,10 @@ export interface ReleaseInfo {
 export interface WSEvent {
   type: "task_update" | "multicast_update" | "host_seen" | "sample";
   payload: unknown;
+}
+
+export interface HostGroup {
+  id: number;
+  name: string;
+  host_ids: number[];
 }

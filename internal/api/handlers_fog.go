@@ -44,6 +44,7 @@ func (s *Server) handleUpdatePXESettings(w http.ResponseWriter, r *http.Request)
 		pxe.TimeoutSec = 8
 	}
 	pairs := map[string]string{
+		"pxe_extended":     strconv.FormatBool(pxe.Extended),
 		"pxe_order":        pxe.Order,
 		"pxe_menu_title":   pxe.MenuTitle,
 		"pxe_timeout_sec":  strconv.Itoa(pxe.TimeoutSec),
@@ -624,15 +625,18 @@ func (s *Server) handleBatchHosts(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	case "deploy":
-		if req.ImageID == 0 {
-			writeError(w, http.StatusBadRequest, "image_id required")
+		image, err := s.store.GetImage(req.ImageID)
+		if err != nil || !image.IsEnabled || image.CapturedAt == nil {
+			writeError(w, 409, "Select a captured image")
 			return
 		}
+		seen := make(map[int64]bool)
 		for _, hid := range req.HostIDs {
 			h, err := s.store.GetHost(hid)
-			if err != nil {
+			if err != nil || !h.Enabled || seen[hid] {
 				continue
 			}
+			seen[hid] = true
 			if t, err := s.store.CreateTask("deploy", h.ID, h.RoomID, req.ImageID, nil); err == nil {
 				affected++
 				s.hub.Broadcast("task_update", t)
@@ -666,4 +670,37 @@ func (s *Server) handleBatchHosts(w http.ResponseWriter, r *http.Request) {
 
 	s.store.AddAuditLog(currentUsername(r), "hosts_batch_"+req.Action, fmt.Sprintf("%d hosts", affected), "", r.RemoteAddr)
 	writeJSON(w, http.StatusOK, map[string]int{"affected": affected})
+}
+
+func (s *Server) handleAttachVolume(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name string `json:"name"`
+		Path string `json:"path"`
+	}
+	if decodeJSON(r, &req) != nil {
+		writeError(w, 400, "Invalid storage request")
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	path := strings.TrimRight(strings.TrimSpace(req.Path), "/")
+	allowed := false
+	for _, base := range []string{"/mnt", "/srv", "/media", filepath.Join(s.cfg.DataDir, "storage")} {
+		if strings.HasPrefix(path, base+"/") && filepath.Clean(path) == path {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		writeError(w, 400, "Choose a dedicated directory under /mnt, /srv or /media")
+		return
+	}
+	s.cfgMu.Lock()
+	err := s.storage.Attach(name, path, s.cfg.AddStoragePath)
+	s.cfgMu.Unlock()
+	if err != nil {
+		writeError(w, 409, err.Error())
+		return
+	}
+	s.store.AddAuditLog(currentUsername(r), "storage_attach", name, path, r.RemoteAddr)
+	writeJSON(w, 201, s.storage.Usage())
 }

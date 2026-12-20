@@ -128,7 +128,7 @@ func renderMenu(ctx BootContext) string {
 	if p.TimeoutSec == 0 {
 		p.TimeoutSec = 8
 	}
-	if p.DefaultItem == "" {
+	if p.DefaultItem == "" || !p.Extended {
 		p.DefaultItem = "local"
 	}
 	host := "Unregistered workstation"
@@ -149,17 +149,30 @@ func renderMenu(ctx BootContext) string {
 	line(":menu\nmenu %s", label(p.MenuTitle))
 	line("item --gap -- %s", host)
 	line("item --gap -- ${boot_mac}    ${netX/ip}    ${platform}")
-	titles := map[string]string{"local": "Boot from local disk", "quickreg": "Quick host registration", "fullreg": "Full host registration", "inventory": "Update hardware inventory", "netinfo": "Network diagnostics", "disk": "Disk information", "shell": "Troubleshooting shell", "reboot": "Reboot", "poweroff": "Power off"}
-	if p.ShowDiag {
-		titles["diag"] = "Hardware diagnostics"
+	titles := map[string]string{"local": "Boot from local disk"}
+	if ctx.Host == nil || p.Extended {
+		titles["quickreg"] = "Quick host registration"
 	}
-	for action, title := range operatorActions {
-		if action == "deploy" && p.ShowQuickImage {
-			titles["menu_deploy"] = title
+	if p.Extended {
+		titles["fullreg"] = "Full host registration"
+		titles["inventory"] = "Update hardware inventory"
+		titles["netinfo"] = "Network diagnostics"
+		titles["disk"] = "Disk information"
+		titles["shell"] = "Troubleshooting shell"
+		titles["reboot"] = "Reboot"
+		titles["poweroff"] = "Power off"
+		if p.ShowDiag {
+			titles["diag"] = "Hardware diagnostics"
 		}
-		if OperatorEnabled(p, action) {
-			titles["menu_"+action] = title + "  [Password]"
-		}
+	}
+	if p.ShowQuickImage {
+		titles["menu_deploy"] = operatorActions["deploy"]
+	}
+	if p.ShowCapture {
+		titles["menu_capture"] = operatorActions["capture"]
+	}
+	if OperatorEnabled(p, "multicast") {
+		titles["menu_multicast"] = operatorActions["multicast"]
 	}
 	order := items
 	if p.Order != "" {
@@ -189,6 +202,14 @@ func renderMenu(ctx BootContext) string {
 			continue
 		}
 		line(":%s", id)
+		if ctx.Host == nil && p.DeployPIN != "" {
+			line("menu %s", operatorActions[action])
+			line("item --gap -- Register this computer in Mist first.")
+			line("item menu  Back")
+			line("item quickreg  Quick host registration")
+			line("choose target || goto menu\ngoto ${target}")
+			continue
+		}
 		if p.DeployPIN == "" {
 			line("menu %s", operatorActions[action])
 			line("item --gap -- Ask an administrator to set a PXE password in Mist.")
@@ -205,17 +226,19 @@ func renderMenu(ctx BootContext) string {
 	}
 	line(":cancel_password\nclear mist_password ||\ngoto menu")
 	line(":denied\necho Access denied or session expired. Check the password and host registration.\nsleep 3\ngoto menu")
-	line(":netinfo\nifstat\nroute\nprompt Press any key to return...\ngoto menu")
-	line(":shell\nshell\ngoto menu\n:reboot\nreboot\n:poweroff\npoweroff")
+	if p.Extended {
+		line(":netinfo\nifstat\nroute\nprompt Press any key to return...\ngoto menu")
+		line(":shell\nshell\ngoto menu\n:reboot\nreboot\n:poweroff\npoweroff")
+	}
 	return b.String()
 }
 
 var operatorActions = map[string]string{
-	"deploy": "Deploy image", "capture": "Capture disk image", "multicast": "Join multicast session",
+	"deploy": "Deploy image", "capture": "Capture image", "multicast": "Join multicast session",
 }
 
 func OperatorEnabled(p models.PXESettings, action string) bool {
-	return p.DeployPIN != "" && (action == "deploy" && p.ShowQuickImage || action == "capture" && p.ShowCapture || action == "multicast" && p.ShowMulticast)
+	return p.DeployPIN != "" && (action == "deploy" && p.ShowQuickImage || action == "capture" && p.ShowCapture || action == "multicast" && p.Extended && p.ShowMulticast)
 }
 
 // RenderOperatorMenu runs as a separate, automatically unloaded iPXE script.
