@@ -89,11 +89,6 @@ func (s *Server) handleIPXEBoot(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if ctx.Task == nil {
-		ctx.Images, _ = s.store.ListImages()
-		ctx.ActiveMcasts, _ = s.store.ListActiveMulticastSessions()
-	}
-
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = io.WriteString(w, ipxe.RenderScript(ctx))
 }
@@ -180,8 +175,8 @@ func (s *Server) handleIPXEJoinMulticast(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	host, err := s.store.FindHostByMAC(mac)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	if err != nil || !host.Enabled {
+		http.Error(w, "registered and enabled host required", http.StatusForbidden)
 		return
 	}
 	task, err := s.mcast.Join(ms.ID, host)
@@ -204,18 +199,6 @@ func (s *Server) handleIPXEJoinMulticast(w http.ResponseWriter, r *http.Request)
 	_, _ = io.WriteString(w, script)
 }
 
-func (s *Server) allowQuick(w http.ResponseWriter, r *http.Request, action string) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, 2048)
-	p := s.store.GetPXESettings()
-	if (action == "deploy" && !p.ShowQuickImage) || (action == "capture" && !p.ShowCapture) || (action == "multicast" && !p.ShowMulticast) || p.DeployPIN == "" {
-		return false
-	}
-	if r.ParseForm() != nil {
-		return false
-	}
-	return VerifyPassword(p.DeployPIN, r.PostForm.Get("pin"))
-}
-
 func (s *Server) handleAgentRooms(w http.ResponseWriter, r *http.Request) {
 	if !s.validAgentToken(r) {
 		writeError(w, http.StatusUnauthorized, "invalid agent token")
@@ -227,19 +210,6 @@ func (s *Server) handleAgentRooms(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, rooms)
-}
-
-func (s *Server) handleAgentImages(w http.ResponseWriter, r *http.Request) {
-	if !s.validAgentToken(r) {
-		writeError(w, http.StatusUnauthorized, "invalid agent token")
-		return
-	}
-	images, err := s.store.ListImages()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, images)
 }
 
 func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
@@ -314,8 +284,6 @@ func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 		}
 		host, err = s.store.CreateHost(&models.Host{
 			Name:            name,
-			RoomID:          req.RoomID,
-			ImageID:         req.ImageID,
 			AssetTag:        req.AssetTag,
 			Notes:           req.Notes,
 			PrimaryMAC:      mac,
@@ -357,7 +325,7 @@ func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 
 	s.hub.Broadcast("host_seen", host)
 	s.store.AddAuditLog("pxe-client", "host_register", host.Name, mac, r.RemoteAddr)
-	writeJSON(w, http.StatusOK, host)
+	writeJSON(w, http.StatusOK, map[string]any{"id": host.ID, "primary_mac": host.PrimaryMAC, "name": host.Name})
 }
 
 func (s *Server) handleAgentTaskProgress(w http.ResponseWriter, r *http.Request) {

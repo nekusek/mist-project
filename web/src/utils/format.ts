@@ -3,7 +3,7 @@ export function formatBytes(bytes: number): string {
   const units = ["B", "KB", "MB", "GB", "TB"];
   const idx = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
   const val = bytes / 1024 ** idx;
-  return `${val.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
+  return `${val.toLocaleString(document.documentElement.lang, {maximumFractionDigits:idx===0?0:1})} ${units[idx]}`;
 }
 
 export function formatSpeed(bps: number): string {

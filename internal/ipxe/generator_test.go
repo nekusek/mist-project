@@ -77,8 +77,7 @@ func TestRenderMenuRichFOG(t *testing.T) {
 		"item fullreg",
 		"item menu_deploy",
 		"item diag",
-		"item deploy_1",
-		"param pin ${pin}",
+		"item --secret mist_password", "param password ${mist_password}",
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("expected menu to contain %q\n%s", want, script)
@@ -95,15 +94,13 @@ func TestDeployEntry(t *testing.T) {
 			t.Fatal(s)
 		}
 	}
-	check("Register or enable")
+	check("set a PXE password")
 	ctx.Host = &models.Host{Enabled: true, Name: "test"}
-	ctx.Images = []models.Image{{ID: 1, Name: "private-name", IsEnabled: true}, {ID: 2, Name: "private-name", CapturedAt: new(time.Time)}}
-	check("Set a PIN")
+	ctx.Images = []models.Image{{ID: 1, Name: "private-name", IsEnabled: true, CapturedAt: new(time.Time)}, {ID: 2, Name: "not-ready", IsEnabled: true}}
 	ctx.PXE.DeployPIN = "secret123"
-	check("No captured images")
-	ctx.Images[0].CapturedAt = new(time.Time)
-	s := RenderScript(ctx)
-	if !strings.Contains(s, "item deploy_1") || strings.Contains(s, "item deploy_2") || !strings.Contains(s, "item menu  Cancel") || !strings.Contains(s, "/quick-deploy?") || strings.Contains(s, "secret123") {
+	check("/unlock?")
+	s := RenderOperatorMenu(ctx, "deploy", "onetime")
+	if !strings.Contains(s, "item pick_1") || strings.Contains(s, "item pick_2") || !strings.Contains(s, "item cancel  Cancel") || !strings.Contains(s, "/quick-deploy?") || strings.Contains(s, "secret123") || !strings.Contains(s, "param ticket onetime") {
 		t.Fatal(s)
 	}
 	ctx.PXE.ShowQuickImage = false

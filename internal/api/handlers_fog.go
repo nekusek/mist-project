@@ -64,13 +64,13 @@ func (s *Server) handleUpdatePXESettings(w http.ResponseWriter, r *http.Request)
 	if pxe.DeployPIN == "" {
 		pairs["pxe_deploy_pin"] = ""
 	} else if pxe.DeployPIN != "********" {
-		if len(pxe.DeployPIN) < 6 || len(pxe.DeployPIN) > 72 {
-			writeError(w, 400, "PIN must be 6 to 72 bytes")
+		if len(pxe.DeployPIN) < 10 || len(pxe.DeployPIN) > 72 || strings.IndexFunc(pxe.DeployPIN, func(r rune) bool { return r < 33 || r > 126 }) >= 0 {
+			writeError(w, 400, "PXE password must contain 10 to 72 printable ASCII characters without spaces")
 			return
 		}
 		hash, err := HashPassword(pxe.DeployPIN)
 		if err != nil {
-			writeError(w, 400, "Invalid PIN")
+			writeError(w, 400, "Invalid PXE password")
 			return
 		}
 		pairs["pxe_deploy_pin"] = hash
@@ -87,16 +87,12 @@ func (s *Server) handleUpdatePXESettings(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handlePXEPreview(w http.ResponseWriter, r *http.Request) {
-	images, _ := s.store.ListImages()
-	mcasts, _ := s.store.ListActiveMulticastSessions()
 	script := ipxe.RenderScript(ipxe.BootContext{
 		ServerURL: s.publicURLForRequest(r),
 
-		Host:         &models.Host{Name: "Preview host", Enabled: true},
-		MAC:          "aa:bb:cc:dd:ee:ff",
-		Images:       images,
-		ActiveMcasts: mcasts,
-		PXE:          s.store.GetPXESettings(),
+		Host: &models.Host{Name: "Preview host", Enabled: true},
+		MAC:  "aa:bb:cc:dd:ee:ff",
+		PXE:  s.store.GetPXESettings(),
 	})
 	writeJSON(w, http.StatusOK, map[string]string{"script": script})
 }

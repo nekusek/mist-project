@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useState } from "react";
 import { Pencil, Plus, Terminal, Trash2 } from "lucide-react";
 import { api } from "../api/client";
@@ -61,36 +62,46 @@ export function Snapins({ snapins, onRefresh, onNotify }: Props) {
       };
       if (editing) {
         await api.updateSnapin(editing.id, payload);
-        onNotify(`Snapin "${name}" updated`);
+        onNotify(tr('Snapin "{0}" updated', name));
       } else {
         await api.createSnapin(payload);
-        onNotify(`Snapin "${name}" created`);
+        onNotify(tr('Snapin "{0}" created', name));
       }
       setModalOpen(false);
       onRefresh();
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : "Failed to save snapin", "error");
+      onNotify(err instanceof Error ? err.message : tr("Failed to save snapin"), "error");
     }
   };
 
   return (
-    <div className="space-y-4"><p className="text-sm text-amber-700 dark:text-amber-300">Definitions and assignments only. Executing snapins, renaming hosts and joining a domain require an enrolled OS agent, which is not included in this build.</p>
+    <div className="space-y-4">
+      <p className="text-sm text-amber-700 dark:text-amber-300">
+        {tr(
+          "Definitions and assignments only. Executing snapins, renaming hosts and joining a domain require an enrolled OS agent, which is not included in this build.",
+        )}
+      </p>
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-xl font-bold tracking-tight">Snapins & Post-Deploy Scripts</h2>
-          <p className="text-xs text-slate-500">Store reusable post-imaging commands, PowerShell scripts, and software deployment recipes.</p>
+          <h2 className="text-xl font-bold tracking-tight">{tr("Snapins & Post-Deploy Scripts")}</h2>
+          <p className="text-xs text-slate-500">
+            {tr("Store reusable post-imaging commands, PowerShell scripts, and software deployment recipes.")}
+          </p>
         </div>
         <button
           onClick={openCreate}
           className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 text-sm font-medium cursor-pointer"
         >
-          <Plus className="w-4 h-4" /> New Snapin
+          <Plus className="w-4 h-4" /> {tr("New Snapin")}{" "}
         </button>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {snapins.map((sn) => (
-          <div key={sn.id} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 shadow-xs">
+          <div
+            key={sn.id}
+            className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 shadow-xs"
+          >
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 rounded-xl bg-indigo-500/10 text-indigo-500">
@@ -98,11 +109,14 @@ export function Snapins({ snapins, onRefresh, onNotify }: Props) {
                 </div>
                 <div>
                   <div className="font-semibold text-sm">{sn.name}</div>
-                  <div className="text-xs text-slate-500">{sn.description || "No description"}</div>
+                  <div className="text-xs text-slate-500">{sn.description || tr("No description")}</div>
                 </div>
               </div>
               <div className="flex items-center gap-1">
-                <button onClick={() => openEdit(sn)} className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
+                <button
+                  onClick={() => openEdit(sn)}
+                  className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
                   <Pencil className="w-3.5 h-3.5" />
                 </button>
                 <button
@@ -115,72 +129,122 @@ export function Snapins({ snapins, onRefresh, onNotify }: Props) {
             </div>
 
             <div className="rounded-xl bg-slate-950 text-slate-200 p-3 font-mono text-xs overflow-x-auto">
-              <div className="text-slate-400">{sn.run_with} {sn.run_with_args}</div>
+              <div className="text-slate-400">
+                {sn.run_with} {sn.run_with_args}
+              </div>
               <div className="mt-1 text-emerald-400 whitespace-pre-wrap">{sn.command || "# empty"}</div>
             </div>
           </div>
         ))}
         {snapins.length === 0 && (
           <div className="md:col-span-2 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-10 text-center text-sm text-slate-500">
-            No snapins defined yet. Add PowerShell or Bash scripts to track post-imaging automation.
+            {" "}
+            {tr(
+              "No snapins defined yet. Add PowerShell or Bash scripts to track post-imaging automation.",
+            )}{" "}
           </div>
         )}
       </div>
 
-      <Modal title={editing ? "Edit Snapin" : "Create Snapin"} open={modalOpen} onClose={() => setModalOpen(false)}>
+      <Modal
+        title={editing ? tr("Edit Snapin") : tr("Create Snapin")}
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+      >
         <form onSubmit={save} className="space-y-3">
           <div>
-            <label className="block text-xs font-medium mb-1">Snapin Name</label>
-            <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Install Software" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+            <label className="block text-xs font-medium mb-1">{tr("Snapin Name")}</label>
+            <input
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={tr("Install Software")}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">Description</label>
-            <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Installs winget packages after Windows deploy" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+            <label className="block text-xs font-medium mb-1">{tr("Description")}</label>
+            <input
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder={tr("Installs winget packages after Windows deploy")}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium mb-1">Run With</label>
-              <input value={runWith} onChange={(e) => setRunWith(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono" />
+              <label className="block text-xs font-medium mb-1">{tr("Run With")}</label>
+              <input
+                value={runWith}
+                onChange={(e) => setRunWith(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
+              />
             </div>
             <div>
-              <label className="block text-xs font-medium mb-1">Arguments</label>
-              <input value={runWithArgs} onChange={(e) => setRunWithArgs(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono" />
+              <label className="block text-xs font-medium mb-1">{tr("Arguments")}</label>
+              <input
+                value={runWithArgs}
+                onChange={(e) => setRunWithArgs(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
+              />
             </div>
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">Command / Script</label>
-            <textarea rows={4} value={command} onChange={(e) => setCommand(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 p-3 text-xs font-mono" />
+            <label className="block text-xs font-medium mb-1">{tr("Command / Script")}</label>
+            <textarea
+              rows={4}
+              value={command}
+              onChange={(e) => setCommand(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 p-3 text-xs font-mono"
+            />
           </div>
           <div className="flex items-center justify-between">
             <label className="flex items-center gap-2 text-xs">
-              <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
-              Enabled
+              <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />{" "}
+              {tr("Enabled")}{" "}
             </label>
             <div className="flex items-center gap-2 text-xs">
-              <span>Timeout (s)</span>
-              <input type="number" min={10} value={timeoutSec} onChange={(e) => setTimeoutSec(Number(e.target.value))} className="w-20 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1" />
+              <span>{tr("Timeout (s)")}</span>
+              <input
+                type="number"
+                min={10}
+                value={timeoutSec}
+                onChange={(e) => setTimeoutSec(Number(e.target.value))}
+                className="w-20 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1"
+              />
             </div>
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setModalOpen(false)} className="px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer">Cancel</button>
-            <button type="submit" className="px-4 py-1.5 text-sm rounded-lg bg-indigo-600 text-white font-medium cursor-pointer">Save</button>
+            <button
+              type="button"
+              onClick={() => setModalOpen(false)}
+              className="px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer"
+            >
+              {tr("Cancel")}
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-1.5 text-sm rounded-lg bg-indigo-600 text-white font-medium cursor-pointer"
+            >
+              {tr("Save")}
+            </button>
           </div>
         </form>
       </Modal>
 
       <ConfirmModal
         open={!!confirmSnapin}
-        title={`Delete ${confirmSnapin?.name ?? ""}`}
-        message="Remove this snapin and unassign it from all workstations?"
+        title={tr("Delete {0}", confirmSnapin?.name ?? "")}
+        message={tr("Remove this snapin and unassign it from all workstations?")}
         onCancel={() => setConfirmSnapin(null)}
         onConfirm={async () => {
           if (!confirmSnapin) return;
           try {
             await api.deleteSnapin(confirmSnapin.id);
-            onNotify(`Snapin "${confirmSnapin.name}" deleted`);
+            onNotify(tr('Snapin "{0}" deleted', confirmSnapin.name));
             onRefresh();
           } catch (err) {
-            onNotify(err instanceof Error ? err.message : "Failed to delete snapin", "error");
+            onNotify(err instanceof Error ? err.message : tr("Failed to delete snapin"), "error");
           } finally {
             setConfirmSnapin(null);
           }

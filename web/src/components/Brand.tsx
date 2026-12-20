@@ -1,9 +1,51 @@
+import { Moon, Sun } from "lucide-react";
+import { tr, type Language } from "../i18n";
+
 export function Brand() {
-  return <span className="mist-logo">
-    <svg viewBox="0 0 64 44" width="56" height="42" aria-hidden="true">
-      <path d="M5 24a11 11 0 0 1 11-11h2C24-2 46-1 51 15a12 12 0 0 1 0 24H36" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round"/>
-      <path d="M3 32h27l6-9 5 7h13M10 40h15" stroke="#88e3ff" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" fill="none"/>
-    </svg>
-    <strong>Mist</strong>
-  </span>;
+  return (
+    <span className="mist-logo">
+      <svg viewBox="0 0 42 36" width="38" height="34" aria-hidden="true">
+        <path
+          d="M3 23L13 6a2.6 2.6 0 0 1 4.5 0l2 3.5M11 27l13-22a2.7 2.7 0 0 1 4.6 0L39 23M21 27l6-10 6 10"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="5.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      Mist
+    </span>
+  );
+}
+
+export interface PreferencesProps {
+  dark: boolean;
+  onTheme: () => void;
+  language: Language;
+  onLanguage: (language: Language) => void;
+}
+
+export function Preferences({ dark, onTheme, language, onLanguage }: PreferencesProps) {
+  return (
+    <div className="preferences">
+      <div role="group" aria-label="Język / Language">
+        {(["pl", "en"] as const).map((lang) => (
+          <button
+            type="button"
+            key={lang}
+            lang={lang}
+            aria-pressed={lang === language}
+            onClick={() => onLanguage(lang)}
+            title={lang === "pl" ? "Polski" : "English"}
+          >
+            {lang.toUpperCase()}
+          </button>
+        ))}
+      </div>
+      <button className="tool" type="button" title={tr(dark ? "Light mode" : "Dark mode")} onClick={onTheme}>
+        {dark ? <Sun /> : <Moon />}
+      </button>
+    </div>
+  );
 }

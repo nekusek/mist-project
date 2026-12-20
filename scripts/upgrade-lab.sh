@@ -54,10 +54,13 @@ upgrade_lab() (
     origin="http://127.0.0.1$(jq -r .listen_addr "$config")"
     files=("$server" "$tftp/undionly.kpxe" "$tftp/initramfs-mist.cpio.zst")
     names=(mist-server-linux-amd64 undionly.kpxe initramfs-mist.cpio.zst)
-    # Known lab-f6b1a61 files. Never overwrite local builds or custom boot files.
+    # Known lab-f6b1a61 and lab-30eb5e7 files. Never overwrite local builds.
     old=(b421a9d03e36770cb7699229b897a2c6fd8ef2549ab3c6aeb56779e4f4d2aa74
          2158df7cada83096a8e5f8ac04eb962c58906024a01bf20d25ed2251c4f70cb5
          fe6c890a374b27edada4ba78c916b07022733ad7fc75ad03df791e8f2c574772)
+    classic=(91bf8bd651c841713dde60531b0430b529af43fc3eb886fe5ffc8e584fcf8c7e
+             d3649a1b61bf229dc222f0d719f58f44cc6cad428530de77e654451c5bd3f8df
+             f15676aef667deb6b7045386d981cdb0c7b4c16af5d7b52f305644b74976056f)
     stopped=0 swapping=0 bin_stage='' boot_stage=''
     TMP_DIR=$(mktemp -d)
     trap lab_finish EXIT
@@ -70,7 +73,8 @@ upgrade_lab() (
         file=${files[i]}
         [[ -f $file && ! -L $file ]] || die "Unexpected path $file" "Sprawdź ścieżkę $file"
         if ! cmp -s "$file" "$MIST_ASSET_DIR/${names[i]}"; then
-            [[ $(sha256sum <"$file") == "${old[i]}  -" ]] ||
+            digest=$(sha256sum <"$file")
+            [[ $digest == "${old[i]}  -" || $digest == "${classic[i]}  -" ]] ||
                 die "Unknown build or modified file $file" "Nieznana wersja lub zmieniony plik $file"
             changed=1
         fi

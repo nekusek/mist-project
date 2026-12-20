@@ -24,6 +24,7 @@ import (
 
 type Server struct {
 	attempts attemptLimit
+	operator operatorTickets
 	Metrics  sysinit.Sampler
 	cfg      *config.Config
 	cfgMu    sync.RWMutex
@@ -77,12 +78,13 @@ func (s *Server) Router() http.Handler {
 
 		api.Get("/ipxe/boot", s.handleIPXEBoot)
 		api.Get("/ipxe/bg.png", s.handleIPXEBGGet)
+		api.With(s.attempts.limit).Post("/ipxe/unlock", s.handleOperatorUnlock)
 		api.With(s.attempts.limit).Post("/ipxe/quick-deploy", s.handleIPXEQuickDeploy)
 		api.With(s.attempts.limit).Post("/ipxe/quick-capture", s.handleIPXEQuickCapture)
 		api.With(s.attempts.limit).Post("/ipxe/join-multicast", s.handleIPXEJoinMulticast)
 
 		api.Get("/agent/rooms", s.handleAgentRooms)
-		api.Get("/agent/images", s.handleAgentImages)
+
 		api.Post("/agent/register", s.handleAgentRegister)
 		api.Post("/agent/tasks/{id}/claim", s.handleClaim)
 		api.Post("/agent/tasks/{id}/heartbeat", s.handleHeartbeat)

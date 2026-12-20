@@ -34,6 +34,7 @@ for lang in 1 2; do
 done
 export MIST_NONINTERACTIVE=1
 bash install.sh --plan >"$tmp/result"
+grep -E "Admin +mist$" "$tmp/result"
 grep 'ens18  (external)' "$tmp/result"
 grep '9000-9099' "$tmp/result"
 reject() {
@@ -58,6 +59,7 @@ reject MIST_DHCP_GATEWAY=192.0.2.20
 reject MIST_DHCP_DNS=invalid
 reject MIST_DHCP_START=192.0.2.5
 bash install.sh --plan >"$tmp/result"
+grep -E "Admin +mist$" "$tmp/result"
 grep '192.0.2.20 - 192.0.2.99' "$tmp/result"
 
 # A bad package must fail before extraction. No network or root access needed.

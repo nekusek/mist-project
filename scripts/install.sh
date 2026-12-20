@@ -253,7 +253,7 @@ configure() {
     case "$mcast_port" in ''|0*|*[!0-9]*) die 'Invalid UDP port' 'Błędny port UDP';; esac
     [ "$mcast_port" -ge 1024 ] && [ "$mcast_port" -le 65436 ] && [ $((mcast_port % 2)) -eq 0 ] || die 'Choose an even port in 1024-65436' 'Wybierz parzysty port od 1024 do 65436'
     mcast_last=$((mcast_port+99))
-    admin=$(ask 'Administrator login' 'Login administratora' "${MIST_ADMIN_USER:-admin}")
+    admin=$(ask 'Administrator login' 'Login administratora' "${MIST_ADMIN_USER:-mist}")
     case "$admin" in ''|*[!a-zA-Z0-9._-]*) die 'Invalid username' 'Nieprawidłowy login';; esac
 }
 

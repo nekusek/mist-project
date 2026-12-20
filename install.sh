@@ -63,7 +63,7 @@ case "${1:-}" in
               upgrade_lab ;;
     --source) shift; main --checkout "$@" </dev/null ;;
     --help|-h) echo 'sudo bash install.sh [--source] [--check | --plan]'
-               echo "sudo bash install.sh --update  (lab-f6b1a61 → $LAB_TAG)"
+               echo "sudo bash install.sh --update  (lab-f6b1a61, lab-30eb5e7 → $LAB_TAG)"
                echo 'Default / domyślnie: Mist Lab amd64 • --source: local build / kompilacja lokalna' ;;
     *) main --lab "$@" </dev/null ;;
 esac

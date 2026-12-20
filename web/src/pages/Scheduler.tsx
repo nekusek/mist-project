@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { useState } from "react";
 import { CalendarClock, Plus, Trash2 } from "lucide-react";
 import { api } from "../api/client";
@@ -29,7 +30,8 @@ export function Scheduler({ schedules, hosts, images, onRefresh, onNotify }: Pro
   const openModal = () => {
     setName("");
     setTargetID("");
-    setTargetType("host");setAction("wol");
+    setTargetType("host");
+    setAction("wol");
     setImageID("");
     setModalOpen(true);
   };
@@ -41,18 +43,18 @@ export function Scheduler({ schedules, hosts, images, onRefresh, onNotify }: Pro
         name,
         action,
         target_type: targetType,
-        target_id: targetType==="all"?0:Number(targetID),
+        target_id: targetType === "all" ? 0 : Number(targetID),
         image_id: action === "wol" ? null : imageID ? Number(imageID) : null,
         schedule_type: scheduleType,
         run_at: scheduleType === "once" && runAt ? new Date(runAt).toISOString() : null,
         cron_expr: scheduleType === "recurring" ? cronExpr : "",
         wake_hosts: wakeHosts,
       });
-      onNotify(`Schedule "${name}" created`);
+      onNotify(tr('Schedule "{0}" created', name));
       setModalOpen(false);
       onRefresh();
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : "Failed to create schedule", "error");
+      onNotify(err instanceof Error ? err.message : tr("Failed to create schedule"), "error");
     }
   };
 
@@ -60,14 +62,16 @@ export function Scheduler({ schedules, hosts, images, onRefresh, onNotify }: Pro
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-xl font-bold tracking-tight">Task & Power Scheduler</h2>
-          <p className="text-xs text-slate-500">Automate recurring Wake-on-LAN, Unicast, or multicast deployment.</p>
+          <h2 className="text-xl font-bold tracking-tight">{tr("Task & Power Scheduler")}</h2>
+          <p className="text-xs text-slate-500">
+            {tr("Automate recurring Wake-on-LAN, Unicast, or multicast deployment.")}
+          </p>
         </div>
         <button
           onClick={openModal}
           className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 text-sm font-medium cursor-pointer"
         >
-          <Plus className="w-4 h-4" /> New Schedule
+          <Plus className="w-4 h-4" /> {tr("New Schedule")}{" "}
         </button>
       </div>
 
@@ -75,14 +79,14 @@ export function Scheduler({ schedules, hosts, images, onRefresh, onNotify }: Pro
         <table className="w-full text-left text-sm">
           <thead className="border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase tracking-wider text-slate-500">
             <tr>
-              <th className="px-4 py-3">Name</th>
-              <th className="px-4 py-3">Action</th>
-              <th className="px-4 py-3">Target</th>
-              <th className="px-4 py-3">Image</th>
-              <th className="px-4 py-3">Schedule</th>
-              <th className="px-4 py-3">Last Run</th>
-              <th className="px-4 py-3">Enabled</th>
-              <th className="px-4 py-3 text-right">Delete</th>
+              <th className="px-4 py-3">{tr("Name")}</th>
+              <th className="px-4 py-3">{tr("Action")}</th>
+              <th className="px-4 py-3">{tr("Target")}</th>
+              <th className="px-4 py-3">{tr("Image")}</th>
+              <th className="px-4 py-3">{tr("Schedule")}</th>
+              <th className="px-4 py-3">{tr("Last Run")}</th>
+              <th className="px-4 py-3">{tr("Enabled")}</th>
+              <th className="px-4 py-3 text-right">{tr("Delete")}</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -92,14 +96,25 @@ export function Scheduler({ schedules, hosts, images, onRefresh, onNotify }: Pro
                   <CalendarClock className="w-4 h-4 text-indigo-500" />
                   {s.name}
                 </td>
-                <td className="px-4 py-3 text-xs font-mono uppercase">{s.action}</td>
-                <td className="px-4 py-3 text-xs">{s.target_type==="all"?"All enabled hosts":(s.target_type==="room"?"Legacy group · ":"")+(s.target_name || s.target_id)}</td>
+                <td className="px-4 py-3 text-xs font-mono uppercase">{tr(s.action)}</td>
+                <td className="px-4 py-3 text-xs">
+                  {s.target_type === "all"
+                    ? tr("All enabled hosts")
+                    : (s.target_type === "room" ? tr("Legacy group · ") : "") +
+                      (s.target_name || s.target_id)}
+                </td>
                 <td className="px-4 py-3 text-xs">{s.image_name || "—"}</td>
                 <td className="px-4 py-3 text-xs font-mono">
-                  {s.schedule_type === "recurring" ? s.cron_expr : s.run_at ? new Date(s.run_at).toLocaleString() : "—"}
+                  {s.schedule_type === "recurring"
+                    ? s.cron_expr
+                    : s.run_at
+                      ? new Date(s.run_at).toLocaleString(document.documentElement.lang)
+                      : "—"}
                 </td>
                 <td className="px-4 py-3 text-xs text-slate-500">
-                  {s.last_run_at ? new Date(s.last_run_at).toLocaleString() : "Never"}
+                  {s.last_run_at
+                    ? new Date(s.last_run_at).toLocaleString(document.documentElement.lang)
+                    : tr("Never")}
                 </td>
                 <td className="px-4 py-3">
                   <input
@@ -124,7 +139,8 @@ export function Scheduler({ schedules, hosts, images, onRefresh, onNotify }: Pro
             {schedules.length === 0 && (
               <tr>
                 <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
-                  No scheduled tasks configured.
+                  {" "}
+                  {tr("No scheduled tasks configured.")}{" "}
                 </td>
               </tr>
             )}
@@ -132,25 +148,39 @@ export function Scheduler({ schedules, hosts, images, onRefresh, onNotify }: Pro
         </table>
       </div>
 
-      <Modal title="Create Scheduled Task" open={modalOpen} onClose={() => setModalOpen(false)}>
+      <Modal title={tr("Create Scheduled Task")} open={modalOpen} onClose={() => setModalOpen(false)}>
         <form onSubmit={create} className="space-y-3">
           <div>
-            <label className="block text-xs font-medium mb-1">Task Name</label>
-            <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Weekly reset" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+            <label className="block text-xs font-medium mb-1">{tr("Task Name")}</label>
+            <input
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={tr("Weekly reset")}
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+            />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium mb-1">Action</label>
-              <select value={action} onChange={(e) => {setAction(e.target.value as typeof action);if(e.target.value==="multicast_deploy")setTargetType("all")}} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
-                <option value="multicast_deploy">Multicast Deploy</option>
-                <option value="deploy">Unicast Deploy</option>
-                <option value="wol">Wake-on-LAN Only</option>
+              <label className="block text-xs font-medium mb-1">{tr("Action")}</label>
+              <select
+                value={action}
+                onChange={(e) => {
+                  setAction(e.target.value as typeof action);
+                  if (e.target.value === "multicast_deploy") setTargetType("all");
+                }}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              >
+                <option value="multicast_deploy">{tr("Multicast Deploy")}</option>
+                <option value="deploy">{tr("Unicast Deploy")}</option>
+                <option value="wol">{tr("Wake-on-LAN Only")}</option>
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium mb-1">Target Type</label>
+              <label className="block text-xs font-medium mb-1">{tr("Target Type")}</label>
               <select
-                value={targetType} disabled={action==="multicast_deploy"}
+                value={targetType}
+                disabled={action === "multicast_deploy"}
                 onChange={(e) => {
                   const val = e.target.value as "all" | "host";
                   setTargetType(val);
@@ -158,68 +188,131 @@ export function Scheduler({ schedules, hosts, images, onRefresh, onNotify }: Pro
                 }}
                 className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
               >
-                <option value="all">All enabled hosts</option>
-                <option value="host">Single Host</option>
+                <option value="all">{tr("All enabled hosts")}</option>
+                <option value="host">{tr("Single Host")}</option>
               </select>
             </div>
           </div>
-          {targetType==="host" ? <label className="block">Host
-            <select className="field" required value={targetID} onChange={e=>setTargetID(e.target.value)}>
-              <option value="">Select a host</option>
-              {hosts.filter(h=>h.enabled).map(h=><option key={h.id} value={h.id}>{h.name}</option>)}
-            </select>
-          </label> : <p>Includes all enabled hosts at run time, including those registered later. Currently {hosts.filter(h=>h.enabled).length}.</p>}
-          {action!=="wol" && <label key={targetType+action} className="flex gap-2"><input required type="checkbox"/>I understand this will overwrite data on {targetType==="all"?"all enabled hosts":"the selected host"}.</label>}
+          {targetType === "host" ? (
+            <label className="block">
+              {tr("Host")}{" "}
+              <select
+                className="field"
+                required
+                value={targetID}
+                onChange={(e) => setTargetID(e.target.value)}
+              >
+                <option value="">{tr("Select a host")}</option>
+                {hosts
+                  .filter((h) => h.enabled)
+                  .map((h) => (
+                    <option key={h.id} value={h.id}>
+                      {h.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          ) : (
+            <p>
+              {tr("Includes all enabled hosts at run time, including those registered later. Currently")}{" "}
+              {hosts.filter((h) => h.enabled).length}.
+            </p>
+          )}
+          {action !== "wol" && (
+            <label key={targetType + action} className="flex gap-2">
+              <input required type="checkbox" />
+              {tr("I understand this will overwrite data on")}{" "}
+              {targetType === "all" ? "all enabled hosts" : "the selected host"}.
+            </label>
+          )}
           {action !== "wol" && (
             <div>
-              <label className="block text-xs font-medium mb-1">Image</label>
-              <select required value={imageID} onChange={(e) => setImageID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
-                <option value="">Select a captured image</option>
-                {images.filter(i=>i.is_enabled && i.captured_at).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+              <label className="block text-xs font-medium mb-1">{tr("Image")}</label>
+              <select
+                required
+                value={imageID}
+                onChange={(e) => setImageID(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              >
+                <option value="">{tr("Select a captured image")}</option>
+                {images
+                  .filter((i) => i.is_enabled && i.captured_at)
+                  .map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.name}
+                    </option>
+                  ))}
               </select>
             </div>
           )}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium mb-1">Type</label>
-              <select value={scheduleType} onChange={(e) => setScheduleType(e.target.value as "once" | "recurring")} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
-                <option value="recurring">Recurring (Cron)</option>
-                <option value="once">One-Shot</option>
+              <label className="block text-xs font-medium mb-1">{tr("Type")}</label>
+              <select
+                value={scheduleType}
+                onChange={(e) => setScheduleType(e.target.value as "once" | "recurring")}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              >
+                <option value="recurring">{tr("Recurring (Cron)")}</option>
+                <option value="once">{tr("One-Shot")}</option>
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium mb-1">{scheduleType === "recurring" ? "Cron (min hr dom mon dow)" : "Run At"}</label>
+              <label className="block text-xs font-medium mb-1">
+                {scheduleType === "recurring" ? tr("Cron (min hr dom mon dow)") : tr("Run At")}
+              </label>
               {scheduleType === "recurring" ? (
-                <input value={cronExpr} onChange={(e) => setCronExpr(e.target.value)} placeholder="0 22 * * 5" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono" />
+                <input
+                  value={cronExpr}
+                  onChange={(e) => setCronExpr(e.target.value)}
+                  placeholder="0 22 * * 5"
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
+                />
               ) : (
-                <input type="datetime-local" value={runAt} onChange={(e) => setRunAt(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+                <input
+                  type="datetime-local"
+                  value={runAt}
+                  onChange={(e) => setRunAt(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+                />
               )}
             </div>
           </div>
           <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={wakeHosts} onChange={(e) => setWakeHosts(e.target.checked)} />
-            Send Wake-on-LAN automatically
+            <input type="checkbox" checked={wakeHosts} onChange={(e) => setWakeHosts(e.target.checked)} />{" "}
+            {tr("Send Wake-on-LAN automatically")}{" "}
           </label>
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setModalOpen(false)} className="px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer">Cancel</button>
-            <button type="submit" className="px-4 py-1.5 text-sm rounded-lg bg-indigo-600 text-white font-medium cursor-pointer">Create</button>
+            <button
+              type="button"
+              onClick={() => setModalOpen(false)}
+              className="px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer"
+            >
+              {tr("Cancel")}
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-1.5 text-sm rounded-lg bg-indigo-600 text-white font-medium cursor-pointer"
+            >
+              {tr("Create")}
+            </button>
           </div>
         </form>
       </Modal>
 
       <ConfirmModal
         open={!!confirmSched}
-        title={`Delete ${confirmSched?.name ?? ""}`}
-        message="Remove this scheduled automation?"
+        title={tr("Delete {0}", confirmSched?.name ?? "")}
+        message={tr("Remove this scheduled automation?")}
         onCancel={() => setConfirmSched(null)}
         onConfirm={async () => {
           if (!confirmSched) return;
           try {
             await api.deleteSchedule(confirmSched.id);
-            onNotify(`Schedule "${confirmSched.name}" removed`);
+            onNotify(tr('Schedule "{0}" removed', confirmSched.name));
             onRefresh();
           } catch (err) {
-            onNotify(err instanceof Error ? err.message : "Failed to delete schedule", "error");
+            onNotify(err instanceof Error ? err.message : tr("Failed to delete schedule"), "error");
           } finally {
             setConfirmSched(null);
           }

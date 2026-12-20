@@ -153,38 +153,12 @@ func renderMenu(ctx BootContext) string {
 	if p.ShowDiag {
 		titles["diag"] = "Hardware diagnostics"
 	}
-	type choice struct {
-		action, title, idKey string
-		id                   int64
-	}
-	choices := map[string][]choice{}
-	if p.DeployPIN != "" {
-		for _, img := range ctx.Images {
-			if !img.IsEnabled {
-				continue
-			}
-			if p.ShowQuickImage && img.CapturedAt != nil {
-				choices["menu_deploy"] = append(choices["menu_deploy"], choice{"deploy", label(img.Name), "image_id", img.ID})
-			}
-			if p.ShowCapture && !img.IsProtected {
-				choices["menu_capture"] = append(choices["menu_capture"], choice{"capture", label(img.Name), "image_id", img.ID})
-			}
+	for action, title := range operatorActions {
+		if action == "deploy" && p.ShowQuickImage {
+			titles["menu_deploy"] = title
 		}
-		for _, ms := range ctx.ActiveMcasts {
-			if p.ShowMulticast && ms.Status == "waiting" && ms.CurrentPartition == 0 {
-				choices["menu_multicast"] = append(choices["menu_multicast"], choice{"multicast", label(ms.Name + " / " + ms.ImageName), "session_id", ms.ID})
-			}
-		}
-	}
-	for id := range choices {
-		titles[id] = map[string]string{"menu_deploy": "Deploy image", "menu_capture": "Capture disk image", "menu_multicast": "Join multicast session"}[id] + "  [PIN]"
-	}
-	// Keep the entry discoverable on a fresh server, without exposing image
-	// names or issuing unauthenticated tasks. Respect an explicit opt-out.
-	if p.ShowQuickImage {
-		titles["menu_deploy"] = "Deploy image"
-		if p.DeployPIN != "" {
-			titles["menu_deploy"] += "  [PIN]"
+		if OperatorEnabled(p, action) {
+			titles["menu_"+action] = title + "  [Password]"
 		}
 	}
 	order := items
@@ -210,55 +184,90 @@ func renderMenu(ctx BootContext) string {
 		line("initrd %s/boot/initramfs-mist.cpio.zst\nboot", ctx.ServerURL)
 	}
 	for _, id := range order {
-		opts := choices[id]
-		if id == "menu_deploy" && p.ShowQuickImage {
-			reason := ""
-			switch {
-			case ctx.Host == nil || !ctx.Host.Enabled:
-				reason = "Register or enable this host before deploying."
-			case p.DeployPIN == "":
-				reason = "Set a PIN in Mist under PXE Menu before deploying."
-			case len(opts) == 0:
-				reason = "No captured images available. Capture and enable an image in Mist."
-			}
-			if reason != "" {
-				line(":%s\nmenu Deploy image\nitem --gap -- %s", id, reason)
-				line("item menu  Back")
-				if ctx.Host == nil {
-					line("item quickreg  Quick host registration")
-					line("item fullreg  Full host registration")
-				}
-				line("choose target || goto menu\ngoto ${target}")
-				continue
-			}
-		}
-		if len(opts) == 0 {
+		action, ok := strings.CutPrefix(id, "menu_")
+		if !ok || titles[id] == "" {
 			continue
 		}
-		line(":%s\nmenu %s\nitem menu  Back", id, titles[id])
-		for _, opt := range opts {
-			line("item %s_%d  %s", opt.action, opt.id, opt.title)
+		line(":%s", id)
+		if p.DeployPIN == "" {
+			line("menu %s", operatorActions[action])
+			line("item --gap -- Ask an administrator to set a PXE password in Mist.")
+			line("item menu  Back")
+			line("choose target || goto menu\ngoto menu")
+			continue
 		}
-		line("choose target || goto menu\ngoto ${target}")
-		for _, opt := range opts {
-			endpoint := "quick-" + opt.action
-			if opt.action == "multicast" {
-				endpoint = "join-multicast"
-			}
-			line(":%s_%d", opt.action, opt.id)
-			if opt.action == "deploy" {
-				line("menu Deploy image - %s", opt.title)
-				line("item --gap -- This will overwrite data on %s.", host)
-				line("item menu  Cancel")
-				line("item confirm_%d  Continue to PIN", opt.id)
-				line("choose target || goto menu\ngoto ${target}\n:confirm_%d", opt.id)
-			}
-			line("form Confirm %s - %s\nitem --secret pin PIN\npresent || goto menu", opt.action, opt.title)
-			line("params\nparam pin ${pin}\nclear pin\nchain %s/api/v1/ipxe/%s?mac=${boot_mac}&%s=%d##params || goto denied\nexit", ctx.ServerURL, endpoint, opt.idKey, opt.id)
-		}
+		line("form %s - Staff only", operatorActions[action])
+		line("item --secret mist_password PXE password")
+		line("present || goto cancel_password")
+		line("params\nparam password ${mist_password}\nclear mist_password")
+		line("chain --autofree %s/api/v1/ipxe/unlock?mac=${boot_mac}&action=%s##params || goto denied", ctx.ServerURL, action)
+		line("goto menu")
 	}
-	line(":denied\necho Authorization or task failed\nsleep 3\ngoto menu")
+	line(":cancel_password\nclear mist_password ||\ngoto menu")
+	line(":denied\necho Access denied or session expired. Check the password and host registration.\nsleep 3\ngoto menu")
 	line(":netinfo\nifstat\nroute\nprompt Press any key to return...\ngoto menu")
 	line(":shell\nshell\ngoto menu\n:reboot\nreboot\n:poweroff\npoweroff")
+	return b.String()
+}
+
+var operatorActions = map[string]string{
+	"deploy": "Deploy image", "capture": "Capture disk image", "multicast": "Join multicast session",
+}
+
+func OperatorEnabled(p models.PXESettings, action string) bool {
+	return p.DeployPIN != "" && (action == "deploy" && p.ShowQuickImage || action == "capture" && p.ShowCapture || action == "multicast" && p.ShowMulticast)
+}
+
+// RenderOperatorMenu runs as a separate, automatically unloaded iPXE script.
+// Never include the inventory or an execution ticket in the public boot script.
+func RenderOperatorMenu(ctx BootContext, action, ticket string) string {
+	if !OperatorEnabled(ctx.PXE, action) || ctx.Host == nil || !ctx.Host.Enabled || ticket == "" {
+		return "#!ipxe\nexit 1\n"
+	}
+	type choice struct {
+		name string
+		id   int64
+	}
+	var options []choice
+	key, endpoint := "image_id", "quick-"+action
+	if action == "multicast" {
+		key, endpoint = "session_id", "join-multicast"
+		for _, m := range ctx.ActiveMcasts {
+			if m.Status == "waiting" && m.CurrentPartition == 0 {
+				options = append(options, choice{label(m.Name + " / " + m.ImageName), m.ID})
+			}
+		}
+	} else {
+		for _, img := range ctx.Images {
+			if img.IsEnabled && (action == "deploy" && img.CapturedAt != nil || action == "capture" && !img.IsProtected) {
+				options = append(options, choice{label(img.Name), img.ID})
+			}
+		}
+	}
+	var b strings.Builder
+	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
+	line("#!ipxe\nmenu %s - %s", operatorActions[action], label(ctx.Host.Name))
+	if len(options) == 0 {
+		line("item --gap -- No eligible images or sessions available.")
+	}
+	line("item cancel  Back")
+	for _, o := range options {
+		line("item pick_%d  %s", o.id, o.name)
+	}
+	line("choose --timeout 60000 --default cancel target || goto cancel\ngoto ${target}")
+	for _, o := range options {
+		line(":pick_%d\nmenu %s - %s", o.id, operatorActions[action], o.name)
+		if action == "capture" {
+			line("item --gap -- Replace this image with data from %s?", label(ctx.Host.Name))
+		} else {
+			line("item --gap -- This will overwrite data on %s.", label(ctx.Host.Name))
+		}
+		line("item cancel  Cancel\nitem run_%d  Confirm %s", o.id, operatorActions[action])
+		line("choose --timeout 30000 --default cancel target || goto cancel\ngoto ${target}")
+		line(":run_%d\nparams\nparam ticket %s", o.id, ticket)
+		line("chain --autofree %s/api/v1/ipxe/%s?mac=${boot_mac}&%s=%d##params || exit 1", ctx.ServerURL, endpoint, key, o.id)
+		line("exit")
+	}
+	line(":cancel\nexit 0")
 	return b.String()
 }
