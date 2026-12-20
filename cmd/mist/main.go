@@ -101,6 +101,9 @@ func runServer(configPath string) {
 		log.Fatalf("init storage: %v", err)
 	}
 
+	if err := st.ConfigureVolumes(cfg.StoragePaths); err != nil {
+		log.Fatal(err)
+	}
 	if err := cfg.WriteChain(); err != nil {
 		log.Fatal(err)
 	}

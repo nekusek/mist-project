@@ -19,13 +19,15 @@ import (
 )
 
 func (s *Server) handleServeBootFile(w http.ResponseWriter, r *http.Request) {
-	file := filepath.Base(chi.URLParam(r, "file"))
-	if file == "." || file == ".." {
+	file := chi.URLParam(r, "file")
+	switch file {
+	case "snponly.efi", "ipxe.efi", "undionly.kpxe", "vmlinuz-mist", "initramfs-mist.cpio.zst", "mist.ipxe":
+	default:
 		http.NotFound(w, r)
 		return
 	}
 	fullPath := filepath.Join(s.cfg.TFTPDir, file)
-	if _, err := os.Stat(fullPath); err != nil {
+	if info, err := os.Lstat(fullPath); err != nil || !info.Mode().IsRegular() {
 		http.NotFound(w, r)
 		return
 	}
@@ -446,12 +448,17 @@ func (s *Server) handleStreamManifestPut(w http.ResponseWriter, r *http.Request)
 		writeError(w, 409, "Partition scope mismatch")
 		return
 	}
+	volume, err := s.storage.Volume(img.Volume)
+	if err != nil {
+		writeError(w, 503, err.Error())
+		return
+	}
 	manifest.Generation = task.ID
-	if err := s.storage.Validate(r.Context(), slug, &manifest, true, true); err != nil {
+	if err := volume.Validate(r.Context(), slug, &manifest, true, true); err != nil {
 		writeError(w, 400, err.Error())
 		return
 	}
-	if err := s.storage.SaveManifest(slug, &manifest); err != nil {
+	if err := volume.SaveManifest(slug, &manifest); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -486,7 +493,17 @@ func (s *Server) handleStreamCaptureFile(w http.ResponseWriter, r *http.Request)
 	started := time.Now()
 	lastReport := time.Now()
 
-	written, err := s.storage.SaveStreamFile(slug, filename, r.Body, func(bytesSoFar int64) error {
+	img, err := s.store.GetImage(task.ImageID)
+	if err != nil {
+		writeError(w, 404, "image not found")
+		return
+	}
+	volume, err := s.storage.Volume(img.Volume)
+	if err != nil {
+		writeError(w, 503, err.Error())
+		return
+	}
+	written, err := volume.SaveStreamFile(slug, filename, r.Body, func(bytesSoFar int64) error {
 		if time.Since(lastReport) >= time.Second {
 			if !s.validTaskToken(r, task) {
 				return http.ErrAbortHandler
@@ -530,7 +547,12 @@ func (s *Server) handleStreamDeployFile(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	fullPath, err := s.storage.ImageFilePath(slug, filename)
+	volume, err := s.storage.Volume(img.Volume)
+	if err != nil {
+		writeError(w, 503, err.Error())
+		return
+	}
+	fullPath, err := volume.ImageFilePath(slug, filename)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return

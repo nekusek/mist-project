@@ -545,6 +545,10 @@ func (s *Server) handleCreateImage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "image name is required")
 		return
 	}
+	if _, err := s.storage.Volume(img.Volume); err != nil {
+		writeError(w, 400, err.Error())
+		return
+	}
 	created, err := s.store.CreateImage(&img)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())

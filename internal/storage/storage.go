@@ -17,6 +17,7 @@ import (
 )
 
 type Manager struct {
+	volumes   map[string]*Manager
 	ImagesDir string
 	TFTPDir   string
 	verifyMu  sync.Mutex
@@ -265,11 +266,15 @@ func (m *Manager) Validate(ctx context.Context, dir string, manifest *models.Ima
 }
 
 func (m *Manager) VerifiedManifest(ctx context.Context, img *models.Image, force bool) (*models.ImageManifest, error) {
+	volume, e := m.Volume(img.Volume)
+	if e != nil {
+		return nil, e
+	}
 	dir := Generation(img)
 	manifest := img.Manifest
 	if manifest == nil {
 		var err error
-		manifest, err = m.LoadManifest(dir)
+		manifest, err = volume.LoadManifest(dir)
 		if err != nil {
 			return nil, err
 		}
@@ -277,7 +282,7 @@ func (m *Manager) VerifiedManifest(ctx context.Context, img *models.Image, force
 	if manifest.PartitionNumber != img.PartitionNumber {
 		return nil, errors.New("image scope mismatch")
 	}
-	if err := m.Validate(ctx, dir, manifest, false, force); err != nil {
+	if err := volume.Validate(ctx, dir, manifest, false, force); err != nil {
 		return nil, err
 	}
 	return manifest, nil

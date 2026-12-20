@@ -99,7 +99,14 @@ func TestBootAndTaskPermissions(t *testing.T) {
 	if len(hosts) != 1 {
 		t.Fatal("duplicate workstation")
 	}
-	img, err := store.CreateImage(&models.Image{Name: "disk"})
+	location := t.TempDir()
+	must(st.ConfigureVolumes(map[string]string{"lab": location}))
+	marker := filepath.Join(location, ".mist-volume")
+	if _, e := st.Volume("lab"); e == nil {
+		t.Fatal("unmarked storage accepted")
+	}
+	must(os.WriteFile(marker, []byte("lab\n"), 0600))
+	img, err := store.CreateImage(&models.Image{Name: "disk", Volume: "lab"})
 	must(err)
 	task, err := store.CreateTask("capture", hosts[0].ID, nil, img.ID, nil)
 	must(err)
@@ -120,8 +127,18 @@ func TestBootAndTaskPermissions(t *testing.T) {
 	must(err)
 	_, err = st.VerifiedManifest(t.Context(), img, true)
 	must(err)
-	file, err := st.ImageFilePath(storage.Generation(img), "p1.partclone.zst")
+	if img.Volume != "lab" {
+		t.Fatal("lost volume binding")
+	}
+	vol, err := st.Volume(img.Volume)
 	must(err)
+	file, err := vol.ImageFilePath(storage.Generation(img), "p1.partclone.zst")
+	must(err)
+	must(os.WriteFile(marker, []byte("another"), 0600))
+	if _, e := st.VerifiedManifest(t.Context(), img, true); e == nil {
+		t.Fatal("changed volume accepted")
+	}
+	must(os.WriteFile(marker, []byte("lab"), 0600))
 	must(os.WriteFile(file, []byte("fail"), 0600))
 	if _, err = st.VerifiedManifest(t.Context(), img, true); err == nil {
 		t.Fatal("changed file passed SHA256 verification")

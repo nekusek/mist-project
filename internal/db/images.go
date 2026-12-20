@@ -25,7 +25,7 @@ func Slugify(name string) string {
 }
 
 const imageSelectCols = `
-	id, name, slug, os_type, disk_layout, image_type, partition_number, resizable, is_protected, is_enabled, zstd_level,
+	id, name, slug, os_type, disk_layout, image_type, partition_number, volume, resizable, is_protected, is_enabled, zstd_level,
 	size_bytes, compressed_bytes, compression, description, manifest_json, captured_at, created_at, updated_at
 `
 
@@ -87,9 +87,9 @@ func (s *Store) CreateImage(img *models.Image) (*models.Image, error) {
 	}
 	manifestStr := "{}"
 	res, err := s.db.Exec(`
-		INSERT INTO images (name, slug, os_type, disk_layout, image_type, partition_number, resizable, is_protected, is_enabled, zstd_level, compression, description, manifest_json)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
-	`, img.Name, slug, osType, layout, imgType, img.PartitionNumber, boolToInt(img.Resizable && img.PartitionNumber == 0 && imgType != "single_disk_non_resizable"), boolToInt(img.IsProtected), zstdLevel, comp, img.Description, manifestStr)
+		INSERT INTO images (name, slug, os_type, disk_layout, image_type, partition_number, volume, resizable, is_protected, is_enabled, zstd_level, compression, description, manifest_json)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+	`, img.Name, slug, osType, layout, imgType, img.PartitionNumber, img.Volume, boolToInt(img.Resizable && img.PartitionNumber == 0 && imgType != "single_disk_non_resizable"), boolToInt(img.IsProtected), zstdLevel, comp, img.Description, manifestStr)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +155,7 @@ func scanImage(rs rowScanner) (*models.Image, error) {
 	var manifestStr string
 	var capturedAt sql.NullTime
 	err := rs.Scan(
-		&img.ID, &img.Name, &img.Slug, &img.OSType, &img.DiskLayout, &img.ImageType, &img.PartitionNumber,
+		&img.ID, &img.Name, &img.Slug, &img.OSType, &img.DiskLayout, &img.ImageType, &img.PartitionNumber, &img.Volume,
 		&resizable, &isProtected, &isEnabled, &img.ZstdLevel,
 		&img.SizeBytes, &img.CompressedBytes, &img.Compression, &img.Description,
 		&manifestStr, &capturedAt, &img.CreatedAt, &img.UpdatedAt,

@@ -94,6 +94,7 @@ func (s *Server) Router() http.Handler {
 			priv.Use(s.requireAdmin)
 
 			priv.Get("/ws", s.hub.HandleWS)
+			priv.Get("/storage", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.storage.Usage()) })
 			priv.Get("/dashboard", s.handleDashboard)
 			priv.Get("/bandwidth", s.handleBandwidth)
 			priv.Get("/network/interfaces", s.handleListInterfaces)

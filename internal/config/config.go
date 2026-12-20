@@ -14,24 +14,25 @@ import (
 )
 
 type Config struct {
-	ListenAddr    string `json:"listen_addr"`
-	PublicURL     string `json:"public_url"`
-	DataDir       string `json:"data_dir"`
-	ImagesDir     string `json:"images_dir"`
-	TFTPDir       string `json:"tftp_dir"`
-	DBPath        string `json:"db_path"`
-	JWTSecret     string `json:"jwt_secret"`
-	AgentToken    string `json:"agent_token"`
-	McastIface    string `json:"mcast_interface"`
-	McastBasePort int    `json:"mcast_base_port"`
-	GitHubRepo    string `json:"github_repo"`
-	PXEIface      string `json:"pxe_interface,omitempty"`
-	PXEMode       string `json:"pxe_mode,omitempty"`
-	DHCPStart     string `json:"dhcp_start,omitempty"`
-	DHCPEnd       string `json:"dhcp_end,omitempty"`
-	TLSCert       string `json:"tls_cert,omitempty"`
-	TLSKey        string `json:"tls_key,omitempty"`
-	ConfigFile    string `json:"-"`
+	StoragePaths  map[string]string `json:"storage_paths,omitempty"`
+	ListenAddr    string            `json:"listen_addr"`
+	PublicURL     string            `json:"public_url"`
+	DataDir       string            `json:"data_dir"`
+	ImagesDir     string            `json:"images_dir"`
+	TFTPDir       string            `json:"tftp_dir"`
+	DBPath        string            `json:"db_path"`
+	JWTSecret     string            `json:"jwt_secret"`
+	AgentToken    string            `json:"agent_token"`
+	McastIface    string            `json:"mcast_interface"`
+	McastBasePort int               `json:"mcast_base_port"`
+	GitHubRepo    string            `json:"github_repo"`
+	PXEIface      string            `json:"pxe_interface,omitempty"`
+	PXEMode       string            `json:"pxe_mode,omitempty"`
+	DHCPStart     string            `json:"dhcp_start,omitempty"`
+	DHCPEnd       string            `json:"dhcp_end,omitempty"`
+	TLSCert       string            `json:"tls_cert,omitempty"`
+	TLSKey        string            `json:"tls_key,omitempty"`
+	ConfigFile    string            `json:"-"`
 }
 
 func Default() *Config {

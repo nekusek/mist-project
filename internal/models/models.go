@@ -99,6 +99,7 @@ type ImageManifest struct {
 }
 
 type Image struct {
+	Volume          string         `json:"volume,omitempty"`
 	PartitionNumber int            `json:"partition_number,omitempty"`
 	ID              int64          `json:"id"`
 	Name            string         `json:"name"`

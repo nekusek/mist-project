@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { ChevronDown, ChevronRight, Disc, ShieldCheck, Lock, Pencil, Plus, Trash2 } from "lucide-react";
 import { api } from "../api/client";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { Modal } from "../components/Modal";
-import type { DiskImage, NotifyFn } from "../types";
+import type { DiskImage, DiskUsage, NotifyFn } from "../types";
 import { formatBytes } from "../utils/format";
 
 interface Props {
@@ -21,6 +21,9 @@ export function Images({ images, onRefresh, onNotify }: Props) {
   const [name, setName] = useState("");
   const [osType, setOSType] = useState("windows");
   const [layout, setLayout] = useState("gpt");
+  const [volume,setVolume]=useState("");
+  const [volumes,setVolumes]=useState<Record<string,DiskUsage>>({});
+  useEffect(()=>{api.storage().then(setVolumes).catch(()=>onNotify("Cannot read storage locations","error"))},[images]);
   const [partition, setPartition] = useState(1);
   const [imageType, setImageType] = useState("single_disk_resizable");
   const [zstdLevel, setZstdLevel] = useState(3);
@@ -34,6 +37,7 @@ export function Images({ images, onRefresh, onNotify }: Props) {
     setName("");
     setOSType("windows");
     setLayout("gpt");
+    setVolume("");
     setPartition(1);
     setImageType("single_disk_resizable");
     setZstdLevel(3);
@@ -49,6 +53,7 @@ export function Images({ images, onRefresh, onNotify }: Props) {
     setName(img.name);
     setOSType(img.os_type);
     setLayout(img.disk_layout);
+    setVolume(img.volume || "");
     setPartition(img.partition_number || 1);
     setImageType(img.image_type || "single_disk_resizable");
     setZstdLevel(img.zstd_level || 3);
@@ -66,6 +71,7 @@ export function Images({ images, onRefresh, onNotify }: Props) {
         name,
         os_type: osType,
         disk_layout: layout,
+        volume,
         image_type: imageType,
         zstd_level: zstdLevel,
         partition_number: imageType==="single_partition" ? partition : 0,
@@ -103,6 +109,12 @@ export function Images({ images, onRefresh, onNotify }: Props) {
         </button>
       </div>
 
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {Object.entries(volumes).map(([name,v])=><div key={name} className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 text-xs">
+          <div className="flex justify-between gap-2"><strong>{name}</strong>{v.total_bytes ? <span>{formatBytes(v.free_bytes)} free of {formatBytes(v.total_bytes)}</span> : <strong className="text-amber-600">Offline</strong>}</div>
+          <div className="mt-1 break-all font-mono text-slate-500">{v.path}</div>
+        </div>)}
+      </div>
       <div className="space-y-3">
         {images.map((img) => {
           const isOpen = expandedID === img.id;
@@ -142,7 +154,7 @@ export function Images({ images, onRefresh, onNotify }: Props) {
                       )}
                     </div>
                     <div className="text-xs text-slate-500 mt-0.5">
-                      Slug: <span className="font-mono">{img.slug}</span> • {img.description || "No description"}
+                      <span className="font-mono">{img.volume || "default"} / {img.slug}</span> • {img.description || "No description"}
                     </div>
                   </div>
                 </div>
@@ -263,6 +275,11 @@ export function Images({ images, onRefresh, onNotify }: Props) {
             <label className="block text-xs font-medium mb-1">Description</label>
             <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Golden image with Office & VS Code" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
           </div>
+          {!editing && <label className="block text-xs">Storage location
+            <select className="field" value={volume} onChange={e=>setVolume(e.target.value)}>
+            <option value="">default</option>
+            {Object.entries(volumes).filter(([k])=>k!=="default").map(([k,v])=><option key={k} value={k} disabled={!v.total_bytes}>{k} · {v.total_bytes?formatBytes(v.free_bytes)+" free":"offline"}</option>)}
+            </select></label>}
           {imageType==="single_partition" && <label className="block text-xs">Partition number
             <input className="field" required type="number" min={1} max={128} disabled={!!editing?.captured_at} value={partition} onChange={e=>setPartition(Number(e.target.value))}/>
             Restore requires a matching partition, filesystem, sector size and partition type. The partition table stays intact.

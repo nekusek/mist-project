@@ -371,7 +371,12 @@ func (m *Manager) runSession(ctx context.Context, rs *runningSession, ms *models
 		}
 		partNo = i + 1
 		clients = 0
-		path, err := m.storage.ImageFilePath(storage.Generation(img), p.FileName)
+		volume, err := m.storage.Volume(img.Volume)
+		if err != nil {
+			failure = err
+			return
+		}
+		path, err := volume.ImageFilePath(storage.Generation(img), p.FileName)
 		if err != nil {
 			failure = err
 			return

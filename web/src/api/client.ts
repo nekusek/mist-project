@@ -3,7 +3,7 @@ import type {
   AuthState,
   BandwidthPoint,
   DashboardData, Diagnostics,
-  DiskImage,
+  DiskImage, DiskUsage,
   Host,
   MulticastSession,
   NetInterfaceInfo,
@@ -35,6 +35,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  storage: () => request<Record<string,DiskUsage>>("/api/v1/storage"),
   authMe: () => request<AuthState>("/api/v1/auth/me"),
   authSetup: (username: string, password: string) =>
     request<{ user: AuthState["user"] }>("/api/v1/auth/setup", {
