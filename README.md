@@ -9,7 +9,7 @@ Mist is a GPLv3 network imaging server for school computer labs. Go embeds the R
 * Register multiple NICs per workstation. Search by name, MAC or image with Ctrl+K. Inspect hardware, activity and task history. Administrators can queue work, viewers have read-only API access.
 * Capture and restore a fixed disk, or restore a single matching partition without rewriting the partition table. Stream Partclone or raw data through Zstandard. Preserve previous generations and verify new captures with SHA256. Use the default directory or named, locally mounted volumes.
 * Deploy to selected hosts or schedule work for all enabled hosts on this server. Named multicast sessions coordinate readiness for each partition, manage port pairs and report sender statistics and receiver state. The dashboard reads Linux counters and actual job records.
-* Manage boot menus, run diagnostics, set a PIN for quick imaging and join a waiting multicast session. Legacy BIOS and x86-64 UEFI boot files use DHCP next-server and a generated `mist.ipxe`.
+* Manage boot menus, run diagnostics, set a separate operator password for manual imaging and join a waiting multicast session. Legacy BIOS and x86-64 UEFI boot files use DHCP next-server and a generated `mist.ipxe`.
 
 One writable fixed disk must be visible. Multi-disk mapping, shrinking, native FOG archive import, storage replication and an installed Windows/Linux management agent remain outside the working feature set. Snapin definitions and assignments do not execute software. AD joins, remote scripts and OS renaming need an authenticated agent.
 
@@ -23,6 +23,8 @@ cd mist-project
 sudo bash install.sh
 ```
 
+The default login for a fresh installation is `mist`. Set your own password during installation. The sign-in form starts with a blank username. Choose PL or EN and light or dark mode on the sign-in page or the toolbar. Existing accounts keep their names.
+
 Choose **1 Polski** or **2 English**. Run `bash install.sh --plan` to preview your choices without installing packages or entering a password. The preview needs `ip` and `ss` from iproute2. Use `bash install.sh --check` for system and address detection.
 
 * Standard setup asks about PXE, multicast, HTTP, storage, DHCP and the administrator. Advanced setup also selects the first of 100 multicast UDP ports and, for source builds only, the number of parallel build jobs.
@@ -32,7 +34,7 @@ Choose **1 Polski** or **2 English**. Run `bash install.sh --plan` to preview yo
 
 Use `sudo bash install.sh --source` to build the actual checkout, including any code changes since the pinned build. This slower path installs Docker if needed and compiles the kernel. Allow several GB of space. Docker may change firewall rules. The standalone `scripts/install.sh` below is for separately prepared files. Without a local asset directory it uses the latest stable release, which may be older. [Polska instrukcja instalacji](deploy/docs/operations-pl.md).
 
-## Upgrade from lab-f6b1a61
+## Upgrade from lab-30eb5e7 or lab-f6b1a61
 
 Use the Git checkout on the installed Debian systemd server. Pause schedules, finish any pending jobs and keep workstations out of PXE during the restart.
 
@@ -43,7 +45,11 @@ sudo bash install.sh --update
 
 This checks the previous binaries, the queue and multicast sessions. It backs up SQLite, configuration and the three replaced files under `/var/backups/mist-*`. It tests a database copy and restarts Mist. A failed startup check triggers a rollback of the binaries. Image storage stays in place. Custom builds require a separate migration.
 
-Reload with Ctrl+F5. Under **PXE Menu**, enable **Show Deploy image** and set a PIN of 6–72 bytes. Register and enable the host, then capture and enable an image. **Deploy image** asks for confirmation before the PIN. A successful deployment overwrites the selected disk or partition. Old room schedules keep their original targets.
+Reload with Ctrl+F5. Under **PXE menu**, enable **Show Deploy image** and save a separate **PXE password** (10–72 printable US keyboard characters, no spaces). If you previously used a PIN, replace it now. The previous PIN continues working until you change it. Clearing access disables manual imaging. Assign images from the console, not during public registration.
+
+A registered, enabled computer and a captured, enabled image are required for deployment. Select **Deploy image**, enter the staff password and press Ctrl+X. Select the image and confirm the overwrite. Capture and multicast use the same password. The server issues a single-use ticket for the current host, IP and action, valid for 90 seconds. Tasks already authorized by an administrator or schedule retain unattended boot.
+
+**Network safety.** Default HTTP, DHCP and TFTP do not authenticate the boot chain or protect the password in transit. Isolate the PXE network from students, limit access to the console and never reuse account passwords. The password prompt controls manual operations within Mist. It cannot prevent booting other media or impersonation on a hostile network.
 
 ## Build a local installation set
 

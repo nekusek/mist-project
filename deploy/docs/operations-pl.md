@@ -2,7 +2,7 @@
 
 ## Pierwsze uruchomienie
 
-Pakiet amd64 w tej gałęzi jest kompilacją testową `lab-30eb5e7` do laboratorium. Nie wystawiaj interfejsu do Internetu. Przed podłączeniem pracowni wydziel sieć zarządzania, zabezpiecz dostęp do serwera i klienta rozruchowego oraz wykonaj kopie danych testowych. Zlecone zadanie może rozpocząć zapis przy następnym rozruchu PXE, także po WoL.
+Pakiet amd64 w tej gałęzi jest kompilacją testową `lab-042682e` do laboratorium. Nie wystawiaj interfejsu do Internetu. Przed podłączeniem pracowni wydziel sieć zarządzania, zabezpiecz dostęp do serwera i klienta rozruchowego oraz wykonaj kopie danych testowych. Zlecone zadanie może rozpocząć zapis przy następnym rozruchu PXE, także po WoL.
 
 ### Instalacja z GitHuba
 
@@ -14,15 +14,17 @@ cd mist-project
 sudo bash install.sh
 ```
 
+Nowa instalacja proponuje nazwę administratora `mist`. Hasło ustawiasz samodzielnie. Aktualizacja zachowuje dotychczasowe konta. Na ekranie logowania wpisz nazwę użytkownika. Przyciski PL i EN oraz ikona słońca lub księżyca zmieniają język i motyw. Przeglądarka zapamiętuje te ustawienia.
+
 Na początku wybierz **1 Polski** albo **2 English**. Polecenie `bash install.sh --plan` pozwala przejść przez wszystkie ustawienia bez wprowadzania zmian i podawania hasła. Potrzebuje narzędzi `ip` i `ss` z pakietu iproute2. Podczas instalacji na minimalnym systemie kreator może najpierw poprosić o zgodę na doinstalowanie zależności.
 
 Tryb standardowy obejmuje ustawienia sieci, katalog obrazów, konto i DHCP. Tryb zaawansowany dodaje wybór pierwszego portu multicastu (liczba parzysta od 1024 do 65436, domyślnie 9000) oraz, tylko w trybie `--source`, liczby równoległych zadań kompilacji iPXE i jądra (1–64, domyślnie 4). Multicast korzysta ze 100 kolejnych portów UDP. Dostosuj reguły zapory do ustawionego zakresu.
 
 Przy szkolnym DHCP korzystaj z `external`, jeśli serwer DHCP przekazuje także opcje rozruchowe. W trybie `proxy` Mist odpowiada na żądania PXE, a istniejący serwer nadal przydziela adresy. Tryb `dhcp` wymaga odizolowanego VLAN-u bez innego serwera DHCP, wpisania słowa `DHCP` i podania puli. Bramę w tej samej podsieci i serwer DNS można pominąć. Ich adresy nie mogą należeć do puli.
 
-Po zatwierdzeniu planu instalator pobierze zależności systemowe i [gotowy pakiet testowy dla amd64](https://github.com/nekusek/mist-project/releases/tag/lab-30eb5e7) (około 39 MiB). Nie potrzebujesz Dockera ani kompilatora. Przed rozpakowaniem instalator sprawdzi sumę SHA256 z repozytorium, a potem sumy poszczególnych plików. Błąd pobierania lub weryfikacji zatrzyma instalację. Postęp jest widoczny w terminalu i w dzienniku `/var/log/mist-install.*`. Ponowne uruchomienie zachowuje istniejącą konfigurację i nie aktualizuje serwera.
+Po zatwierdzeniu planu instalator pobierze zależności systemowe i [gotowy pakiet testowy dla amd64](https://github.com/nekusek/mist-project/releases/tag/lab-042682e) (około 39 MiB). Nie potrzebujesz Dockera ani kompilatora. Przed rozpakowaniem instalator sprawdzi sumę SHA256 z repozytorium, a potem sumy poszczególnych plików. Błąd pobierania lub weryfikacji zatrzyma instalację. Postęp jest widoczny w terminalu i w dzienniku `/var/log/mist-install.*`. Ponowne uruchomienie zachowuje istniejącą konfigurację i nie aktualizuje serwera.
 
-Pakiet zawiera kod z wersji `30eb5e7`. Aby uwzględnić późniejsze zmiany w kodzie lub własne poprawki, użyj `sudo bash install.sh --source`. Ten tryb instaluje w razie potrzeby Dockera i kompiluje również jądro. Zarezerwuj kilka GB wolnego miejsca i więcej czasu. Docker może zmienić reguły zapory.
+Pakiet zawiera kod z wersji `042682e`. Aby uwzględnić późniejsze zmiany w kodzie lub własne poprawki, użyj `sudo bash install.sh --source`. Ten tryb instaluje w razie potrzeby Dockera i kompiluje również jądro. Zarezerwuj kilka GB wolnego miejsca i więcej czasu. Docker może zmienić reguły zapory.
 
 W trybie bezobsługowym użyj zmiennych opisanych niżej z `sudo env … bash install.sh` bez `MIST_ASSET_DIR`. Możesz dodatkowo ustawić `MIST_LANG=pl`, `MIST_PROFILE=2`, `MIST_JOBS=4`, `MIST_MCAST_BASE_PORT=9000`. Tryb własnego DHCP wymaga `MIST_CONFIRM_DHCP=DHCP`, `MIST_DHCP_START` i `MIST_DHCP_END`. Opcjonalne adresy to `MIST_DHCP_GATEWAY` i `MIST_DHCP_DNS`.
 
@@ -60,7 +62,7 @@ sudo env MIST_ASSET_DIR="$PWD" MIST_NONINTERACTIVE=1 \
 
 Skrypt obsługuje gałęzie pakietowe Debian/Ubuntu, Alpine, Arch i rodziny RHEL/Fedora. Dostępność programu `udp-sender` zależy od repozytoriów dystrybucji. W razie braku zainstaluj sprawdzone udpcast z zaufanego repozytorium. Pakiet lokalny zawiera klienta udp-receiver, a serwer korzysta z narzędzia systemowego. Dla OpenRC użyj `rc-service mist status` oraz `rc-service mist-pxe status`. Nie wyłączaj SELinux. Sprawdź odmowy AVC i kontekst TFTP poleceniami `ausearch -m AVC -ts recent`, `ls -Zd` i `matchpathcon`. Nadaj lokalne reguły dotyczące tylko wybranych ścieżek i portów zgodnie z polityką szkoły. Instalator nie zmienia ACL sieci ani reguł firewalla.
 
-## Aktualizacja z lab-f6b1a61
+## Aktualizacja z lab-30eb5e7 lub lab-f6b1a61
 
 Wstrzymaj harmonogramy, poczekaj na zakończenie zadań i sesji multicast. Nie uruchamiaj klientów przez PXE w trakcie aktualizacji. W katalogu repozytorium na serwerze Debian amd64 z systemd wykonaj
 
@@ -71,7 +73,11 @@ sudo bash install.sh --update
 
 Skrypt sprawdza poprzednie pliki i kolejkę. Po potwierdzeniu tworzy w `/var/backups/mist-*` kopię bazy, konfiguracji i trzech wymienianych plików. Sprawdza kopię bazy i podmienia serwer, plik rozruchowy BIOS oraz initramfs. Przy nieudanym starcie próbuje przywrócić poprzednie pliki i uruchomić usługę. Obrazy pozostają na miejscu. Własne kompilacje i zmodyfikowane pliki wymagają osobnej migracji.
 
-Odśwież panel przez Ctrl+F5. W **PXE Menu** zaznacz **Show Deploy image**, ustaw **Deployment PIN** (6–72 bajty) i zapisz. Do wdrożenia potrzebujesz zarejestrowanego, włączonego hosta i aktywnego obrazu z ukończonego przechwytywania. **Deploy image** poprosi o potwierdzenie i PIN. Wdrożenie nadpisze dane na docelowym dysku lub partycji.
+Odśwież panel przez Ctrl+F5. Otwórz **Menu PXE**, zaznacz **Pokaż „Deploy image”**, wprowadź **Hasło PXE** i kliknij **Zapisz menu PXE**. Wybierz 10–72 znaki dostępne na klawiaturze USA, bez spacji. **Po aktualizacji zmień stary PIN**, ponieważ pozostaje ważny do chwili zmiany. Przekaż osobne hasło wyłącznie upoważnionym pracownikom. Bez hasła ręczne wdrożenia są zablokowane.
+
+Na włączonym w ewidencji, zarejestrowanym komputerze wybierz **Deploy image**, wpisz hasło i zatwierdź przez Ctrl+X. Wybierz dostępny, przechwycony obraz i potwierdź nadpisanie dysku lub partycji. Po sprawdzeniu hasła serwer udziela jednorazowej zgody na 90 sekund dla danego komputera, adresu IP i operacji. Hasło jest też wymagane do ręcznego przechwytywania obrazu i dołączania do multicastu. Obraz przypisujesz w panelu. Rejestracja PXE nie udostępnia listy obrazów.
+
+**Bezpieczeństwo sieci.** Zadania zlecone przez administratora lub harmonogram nadal wykonują się automatycznie. Domyślne połączenie HTTP nie szyfruje hasła. DHCP i TFTP nie potwierdzają tożsamości serwera. Odizoluj ruch PXE od sieci uczniowskiej i ogranicz dostęp do panelu. Nie używaj hasła z panelu ani domeny. Blokada w menu Mist nie chroni przed startem z innych nośników ani podszywaniem się pod komputer w niezaufanej sieci.
 
 Panel obsługuje jedną pracownię na serwer. Stare harmonogramy zachowują przypisania do sal. Nowy harmonogram dla wszystkich włączonych hostów obejmie także komputery dodane przed jego wykonaniem.
 
