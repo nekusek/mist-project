@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
 
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
   frontend:
     runs-on: ubuntu-24.04
@@ -37,7 +42,10 @@ jobs:
           go-version: "1.26.12"
       - run: go mod verify
       - run: go vet ./...
-      - run: go test -v ./...
+      - run: sudo apt-get update && sudo apt-get install -y udpcast
+      - run: |
+          CGO_ENABLED=0 go build -trimpath -ldflags="-X main.Version=v1.1.0" -o "$RUNNER_TEMP/candidate" ./cmd/mist
+          MIST_TEST_CANDIDATE="$RUNNER_TEMP/candidate" go test -race -v ./...
       - run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o mist-server ./cmd/mist
 
   shellcheck:
@@ -46,5 +54,21 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
       - run: |
-          shellcheck -S warning scripts/install.sh
+          dash -n scripts/install.sh
+          sh scripts/test-install.sh
+          shellcheck -S warning scripts/*.sh scripts/lab/*.sh client/initramfs/rootfs/init client/initramfs/rootfs/usr/local/bin/*
+          for file in scripts/lab/*.sh client/initramfs/rootfs/init client/initramfs/rootfs/usr/local/bin/*.sh; do bash -n "$file"; done
           shellcheck -S warning client/build-all.sh client/ipxe/build-ipxe.sh client/kernel/build-kernel.sh client/initramfs/build-initramfs.sh
+
+  installer-detection:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: ["debian:13-slim", "ubuntu:24.04", "rockylinux:9", "almalinux:9", "fedora:latest", "archlinux:base", "alpine:3.23", "registry.access.redhat.com/ubi9/ubi"]
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          report=$(docker run --rm --network none -i "${{ matrix.distro }}" sh -s -- --check <scripts/install.sh)
+          echo "$report"
+          [[ "$report" != *"unknown  /  amd64"* ]]
