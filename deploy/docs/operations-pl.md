@@ -1,0 +1,103 @@
+# Instalacja, obsługa i odzyskiwanie Mist
+
+## Pierwsze uruchomienie
+
+Pakiet amd64 w tej gałęzi jest kompilacją `dev` do laboratorium. Nie wystawiaj interfejsu do Internetu. Przed podłączeniem pracowni wydziel sieć zarządzania, zabezpiecz dostęp do serwera i klienta rozruchowego oraz wykonaj kopie danych testowych. Zlecone zadanie może rozpocząć zapis przy następnym rozruchu PXE, także po WoL.
+
+Na czystej maszynie Debian 13 ze stałym adresem IPv4 i systemd rozpakuj lokalny pakiet, sprawdź jego sumę względem przekazanej oddzielnie i wejdź do katalogu `mist-lab-amd64`. Przy instalacji z kodu użyj instrukcji budowania w README i ustaw `MIST_ASSET_DIR` na katalog `dist/lab`.
+
+```sh
+sha256sum -c checksums.txt
+sh scripts/install.sh --check
+sudo env MIST_ASSET_DIR="$PWD" sh scripts/install.sh
+```
+
+1. Wskaż interfejs PXE i interfejs multicastu. Wybierz IPv4 już przypisany do interfejsu PXE. Ustaw port 80 lub inny wolny port. Nie używaj adresu przydzielanego losowo przez DHCP.
+2. Wybierz dedykowany katalog obrazów, np. `/images`. Domyślnie jest to `/var/lib/mist/images`. Katalog TFTP nowej instalacji to `/var/lib/mist/tftp`. Trzymaj prywatne pliki, bazę i obrazy poza TFTP.
+3. Dla szkolnego DHCP wybierz `external`. Zapoznaj się z [konfiguracją sieci](multicast-igmp.md). DHCP na Mist wymaga osobnego potwierdzenia, puli i odizolowanego segmentu.
+4. Ustaw unikatowe hasło administratora o długości 8–72 bajtów. Wpisywanie w terminalu jest ukryte. Zabezpiecz `/etc/mist/config.json` oraz kopie zapasowe. Użytkownik z dostępem do kluczy może podszyć się pod klienta.
+5. Sprawdź adres z końcowego raportu, `/api/v1/health` i `/api/v1/auth/me` oraz stan usług. W drugim żądaniu `setup_required` powinno mieć wartość `false`. Jeżeli po migracji aplikacja prosi o pierwsze konto, zatrzymaj usługę i sprawdź `db_path` przed utworzeniem użytkownika.
+
+```sh
+sudo systemctl status mist mist-pxe
+sudo journalctl -u mist -u mist-pxe -n 100
+sudo ss -luntp
+sudo jq -r '.public_url' /etc/mist/config.json
+```
+
+Instalator zapisuje log `/var/log/mist-install.*`. Po wykryciu konfiguracji kończy pracę bez zmiany użytkowników. Przy przerwanej instalacji sprawdź pliki i dziennik przed wznowieniem. Tryb `--check` wykrywa system, architekturę, init i dostępne adresy. Nie instaluje pakietów. Przy uruchomieniu z potoku tylko pytania korzystają z `/dev/tty`. Jeśli serwer nie ma terminala, podaj plik z jedną linią hasła, dostępny tylko dla roota. Przykład wymaga podstawienia nazwy własnego interfejsu i przygotowania prywatnego pliku poza repozytorium.
+
+```sh
+sudo env MIST_ASSET_DIR="$PWD" MIST_NONINTERACTIVE=1 \
+  MIST_ADMIN_PASSWORD_FILE=/run/mist-admin-password \
+  MIST_PXE_IFACE=ens18 MIST_MCAST_IFACE=ens18 MIST_PXE_MODE=external \
+  MIST_HTTP_PORT=80 MIST_IMAGES_DIR=/images sh scripts/install.sh
+```
+
+Skrypt obsługuje gałęzie pakietowe Debian/Ubuntu, Alpine, Arch i rodziny RHEL/Fedora. Dostępność programu `udp-sender` zależy od repozytoriów dystrybucji. W razie braku zainstaluj sprawdzone udpcast z zaufanego repozytorium. Pakiet lokalny zawiera klienta udp-receiver, a serwer korzysta z narzędzia systemowego. Dla OpenRC użyj `rc-service mist status` oraz `rc-service mist-pxe status`. Nie wyłączaj SELinux. Sprawdź odmowy AVC i kontekst TFTP poleceniami `ausearch -m AVC -ts recent`, `ls -Zd` i `matchpathcon`. Nadaj lokalne reguły dotyczące tylko wybranych ścieżek i portów zgodnie z polityką szkoły. Instalator nie zmienia ACL sieci ani reguł firewalla.
+
+## Spójny adres IP i HTTPS
+
+Klucze `listen_addr` oraz `public_url` w `/etc/mist/config.json` muszą opisywać ten sam port. Dla portu 8081 przykładowa para to `":8081"` i `"http://192.0.2.10:8081"`. Podstaw własny adres. Sprawdź nadpisania środowiskowe `MIST_PUBLIC_URL` i `MIST_LISTEN_ADDR`. Przy bezpośrednim HTTPS ustaw `tls_cert`, `tls_key`, port i adres `https://`. Zweryfikuj nazwę lub IP w SAN oraz zaufanie do CA w iPXE i Alpine. Prywatne CA mogą wymagać przebudowania obu klientów. HTTP nie chroni zawartości ani danych logowania na łączu.
+
+Przy zmianie IPv4 zaktualizuj system operacyjny, `public_url`, `pxe_interface` oraz szkolny next-server. Sprawdź również `mcast_interface` i zapisane w GUI ustawienia multicastu. Usługa Mist generuje `mist.ipxe` na starcie. Dla instancji `mist-pxe` wygeneruj konfigurację z tego samego JSON. Po zatrzymaniu zadań wykonaj jako root
+
+```sh
+set -eu
+cd /etc/mist
+mist -config /etc/mist/config.json network >pxe.conf.new
+dnsmasq --test -C /etc/mist/pxe.conf.new
+cp -p pxe.conf pxe.conf.previous
+mv pxe.conf.new pxe.conf
+systemctl restart mist
+systemctl restart mist-pxe
+```
+
+W instalacji korzystającej z odrębnego szkolnego dnsmasq przejrzyj wygenerowaną treść i zachowaj własną usługę. Nie uruchamiaj drugiej instancji na zajętym porcie. Zmiana URL w panelu nie aktualizuje sprzętu, dzierżaw ani konfiguracji zewnętrznego DHCP.
+
+## Obrazy i magazyny
+
+* Do klonowania wymagany jest dokładnie jeden zapisywalny lokalny dysk stały, bez zamontowanych systemów plików. Odłącz pozostałe nośniki danych na czas próby. Przed wyborem obrazu porównaj model, rozmiar i MAC z inwentaryzacją. Sprawdź dodatkowo szyfrowanie, stan hibernacji i klucze odzyskiwania Windows.
+* Capture używa formatu Mist. Zapisuje tablicę sfdisk, metadane, strumienie Zstd i SHA256 do osobnego katalogu `.mist-<id obrazu>-<id zadania>`. Po weryfikacji baza wskazuje nową generację. Nie usuwaj ukrytych katalogów. Przenoś je wraz z bazą. Niepełne generacje pozostają do ręcznej inspekcji. Do sprawdzenia powiązań wykorzystaj `SELECT id,slug,volume,json_extract(manifest_json,'$.generation') FROM images` na kopii bazy.
+* W Images uruchom Verify przed rozesłaniem. Starsze manifesty bez zapisanych skrótów pozwalają sprawdzić format i rozmiar. Nie potwierdzają historycznej integralności. Po zmianie generacji wykonaj odtworzenie próbne na zapasowym komputerze. Ochrona obrazu blokuje kolejny Capture i usunięcie definicji. Usunięcie definicji może usunąć powiązaną historię, a dane na dysku pozostają.
+* Pełny Deploy odrzuca mniejszy dysk lub inny rozmiar sektora logicznego. Automatyczny wzrost dotyczy ostatniej fizycznej partycji GPT oznaczonej jako rozszerzalna. Klient sprawdza ext2/3/4 albo NTFS. Nie pomija partycji Recovery w celu rozszerzenia wcześniejszego woluminu. Dla Windows rozpocznij od obrazu fixed. Nie ma zmniejszania ani przenoszenia partycji.
+* Single partition wymaga istniejącej partycji o zgodnym numerze, typie, systemie plików, rozmiarze i sektorze. Nie odtwarza tablicy, plików EFI innych partycji ani wpisów firmware. Anulowanie po rozpoczęciu zapisu może pozostawić niekompletny system. Nie uruchamiaj go przed ponownym pełnym wdrożeniem i kontrolą.
+* `images_dir` wskazuje główny magazyn. Dodatkowe katalogi udostępnia opcjonalny obiekt konfiguracyjny `"storage_paths": {"lab2": "/srv/mist-lab2"}`. Po potwierdzeniu właściwego montowania zapisz w pliku `/srv/mist-lab2/.mist-volume` pojedynczą linię `lab2`. Przed zapisem potwierdź `findmnt -T /srv/mist-lab2`. Brak lub inna treść znacznika zablokuje obsługę tego magazynu. Po restarcie wybierz lokalizację podczas tworzenia obrazu. Nazwa pozostaje przypisana. Nie edytuj ścieżki bez przeniesienia zawartości. System plików musi obsługiwać twarde dowiązania i zmianę nazwy.
+* Aby zmienić katalog, zatrzymaj zadania i usługę, wykonaj kopię oraz przenieś pełną zawartość np. przez `rsync -aHAX --numeric-ids /images/ /nowy-katalog/`. Sprawdź drugą przebieżką `rsync -aHAXnc`, popraw JSON i uruchom usługę. Zachowaj źródło do testu przywracania. Dla zewnętrznego montowania dodaj zależność systemd `RequiresMountsFor=` dla ścieżki. Rozbudowę dysku VM wykonaj według użytej warstwy LVM i systemu plików. Porównaj `lsblk -f`, `findmnt` i `df -h`. Panel odczyta nowy rozmiar bez reinstalacji.
+
+## Aktualizacja istniejącej instalacji
+
+Najpierw przeprowadź próbę na klonie serwera w odizolowanej sieci. Skopiuj też zewnętrzne magazyny. Wstrzymaj harmonogramy i timery aktualizacji, poczekaj na zakończenie zadań, w tym oczekujących, i odetnij uruchamianie nowych klientów. Wybierz równoważne polecenia OpenRC, jeśli nie używasz systemd.
+
+Poniższy przykład zakłada domyślne ścieżki i uruchomienie powłoki roota wewnątrz rozpakowanego pakietu. Sprawdź rzeczywiste wartości w JSON. Zachowaj dotychczasowe `jwt_secret`, `agent_token`, konta, katalogi, konfigurację DHCP oraz nadpisania środowiskowe. Utwórz niezależną kopię obrazów. Sprawdź wolne miejsce w katalogu kopii.
+
+```sh
+set -eu
+umask 077
+sha256sum -c checksums.txt
+systemctl stop mist
+backup=$(mktemp -d /var/backups/mist.XXXXXXXX)
+echo "$backup"
+cp -a /etc/mist "$backup/config"
+cp -a /usr/local/bin/mist "$backup/mist"
+cp -a /var/lib/mist/tftp "$backup/tftp"
+cp -a /var/lib/mist/mist.db* "$backup/"
+mkdir "$backup/trial"
+cp -a "$backup"/mist.db* "$backup/trial/"
+./mist-server-linux-amd64 -config /etc/mist/config.json preflight "$backup/trial/mist.db"
+install -m 0755 mist-server-linux-amd64 /usr/local/bin/mist
+for name in snponly.efi ipxe.efi undionly.kpxe vmlinuz-mist initramfs-mist.cpio.zst
+do
+    install -m 0644 "$name" "/var/lib/mist/tftp/$name"
+done
+systemctl start mist
+systemctl status mist --no-pager
+```
+
+`preflight` wykonuje migracje na wskazanym pliku. Zawsze wskazuj kopię. Stare konfiguracje mogą wymagać uzgodnienia portów, ustawienia `pxe_interface` i `pxe_mode` oraz korekty DHCP. Zrób też kopię własnych jednostek usług i plików dnsmasq. Porównaj nowe definicje z własnymi przed zmianą. Instalator nie zastępuje istniejącej konfiguracji. Zweryfikuj liczbę hostów, sal, obrazów i działanie klienta, zanim odblokujesz PXE.
+
+Dla późniejszych zgodnych wydań z wersją `vX.Y.Z` użyj Settings & Users albo `sudo mist -config /etc/mist/config.json update`. Mechanizm wymaga nowszego stabilnego tagu w skonfigurowanym repozytorium, kanonicznych adresów GitHub, metadanych digest i zgodności z checksums.txt. Weryfikacja opiera się na zaufaniu do GitHub i wybranego repozytorium. Dodatkowo sprawdź atestację np. `gh attestation verify PLIK --repo nekusek/mist-project` dla wydań zawierających atestacje. Kompilacja dev wymaga ręcznego wdrożenia. Usługi i własne zmiany sieciowe aktualizuj oddzielnie.
+
+Wbudowana aktualizacja blokuje nowe zadania, wykonuje kopię SQLite, konfiguracji i plików startowych w katalogu `backup-*` wewnątrz `data_dir` i testuje migracje na odrębnej kopii. Przy błędzie podmiany plików lub zlecenia restartu próbuje odtworzyć pliki. Kontroluj dziennik i `/api/v1/health` po restarcie. Brak automatycznego wycofania po późniejszym błędzie rozruchu.
+
+**Odzyskiwanie.** Wstrzymaj PXE, zatrzymaj Mist i zachowaj osobną kopię nieudanej instalacji. Odtwórz z jednego punktu czasowego poprzedni program, zestaw TFTP, konfigurację i bazę. Przenieś na bok aktualne pliki WAL/SHM przed odtworzeniem. Przy kopii wykonywanej na zimno przywróć pasujące pliki poboczne, przy kopii VACUUM użyj samodzielnego pliku bazy. W kopii wbudowanej plik programu nazywa się `mist-server-linux-amd64` lub odpowiednio arm64. Przywróć tryby 0755 dla programu, 0644 dla plików TFTP i 0600 dla JSON. Nie kasuj magazynów. Sprawdź integralność bazy, adresy i generacje przed ponownym uruchomieniem. Gdy po przerwanym procesie utrzyma się `update_lock`, najpierw ustal stan plików i upewnij się, że nie działa żadna aktualizacja. Udany start docelowej wersji zwalnia jej blokadę.
