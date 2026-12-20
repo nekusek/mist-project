@@ -27,7 +27,7 @@ for lang in 1 2; do
     grep -F 'http://192.0.2.10:8081' "$tmp/result"
     grep -F 'ens18  (proxy)' "$tmp/result"
     grep -F 'UDP 12000-12099' "$tmp/result"
-    grep -F 'lab-f6b1a61' "$tmp/result"
+    grep -E 'lab-[0-9a-f]{7,}' "$tmp/result"
     grep -F 'operator' "$tmp/result"
     grep -F '/images' "$tmp/result"
     if [ "$lang" = 1 ]; then grep 'Tylko podgląd' "$tmp/result"; else grep 'Preview only' "$tmp/result"; fi
@@ -70,3 +70,10 @@ grep '192.0.2.20 - 192.0.2.99' "$tmp/result"
     grep 'Invalid archive SHA256' "$tmp/result"
     test ! -e "$tmp/unpacked"
 )
+
+# Updating must be explicitly requested on its own, in an interactive terminal.
+bash install.sh --help | grep -F -- '--update'
+if bash install.sh --update --source >"$tmp/result" 2>&1; then exit 1; fi
+grep -F 'Use --update alone' "$tmp/result"
+if bash install.sh --update >"$tmp/result" 2>&1; then exit 1; fi
+grep -F 'Run in a terminal' "$tmp/result"

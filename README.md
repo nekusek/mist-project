@@ -6,9 +6,9 @@ Mist is a GPLv3 network imaging server for school computer labs. Go embeds the R
 
 ## What works in this branch
 
-* Register multiple NICs per workstation. Search by name, MAC, room or image with Ctrl+K. Inspect hardware, activity and task history. Administrators can queue work, viewers have read-only API access.
+* Register multiple NICs per workstation. Search by name, MAC or image with Ctrl+K. Inspect hardware, activity and task history. Administrators can queue work, viewers have read-only API access.
 * Capture and restore a fixed disk, or restore a single matching partition without rewriting the partition table. Stream Partclone or raw data through Zstandard. Preserve previous generations and verify new captures with SHA256. Use the default directory or named, locally mounted volumes.
-* Deploy to a room or selected hosts. Named multicast sessions coordinate readiness for each partition, manage port pairs and report sender statistics and receiver state. The dashboard reads Linux counters and actual job records.
+* Deploy to selected hosts or schedule work for all enabled hosts on this server. Named multicast sessions coordinate readiness for each partition, manage port pairs and report sender statistics and receiver state. The dashboard reads Linux counters and actual job records.
 * Manage boot menus, run diagnostics, set a PIN for quick imaging and join a waiting multicast session. Legacy BIOS and x86-64 UEFI boot files use DHCP next-server and a generated `mist.ipxe`.
 
 One writable fixed disk must be visible. Multi-disk mapping, shrinking, native FOG archive import, storage replication and an installed Windows/Linux management agent remain outside the working feature set. Snapin definitions and assignments do not execute software. AD joins, remote scripts and OS renaming need an authenticated agent.
@@ -27,10 +27,23 @@ Choose **1 Polski** or **2 English**. Run `bash install.sh --plan` to preview yo
 
 * Standard setup asks about PXE, multicast, HTTP, storage, DHCP and the administrator. Advanced setup also selects the first of 100 multicast UDP ports and, for source builds only, the number of parallel build jobs.
 * Keep `external` for a school DHCP server that already supplies boot options. Use `proxy` to have Mist supply boot options only. Choose `dhcp` solely on an isolated VLAN with no other DHCP server. Type `DHCP` to confirm and supply a lease range. Optional gateway and DNS addresses must be outside the pool.
-* Review the plan before confirming. Minimal systems may ask to install network tools first. The default installer downloads the [Mist Lab f6b1a61 pre-release](https://github.com/nekusek/mist-project/releases/tag/lab-f6b1a61) for amd64 (about 39 MiB). It checks the SHA256 pinned in the checkout before extraction, then verifies each asset. A failed download or checksum stops installation. This path requires neither Docker nor a compiler.
+* Review the plan before confirming. Minimal systems may ask to install network tools first. The default installer downloads the [Mist Lab 30eb5e7 pre-release](https://github.com/nekusek/mist-project/releases/tag/lab-30eb5e7) for amd64 (about 39 MiB). It checks the SHA256 pinned in the checkout before extraction, then verifies each asset. A failed download or checksum stops installation. This path requires neither Docker nor a compiler.
 * Follow live output and the private log under `/var/log/mist-install.*`. The final report includes the panel URL, boot files and firewall guidance. Existing installations are preserved. This command does not upgrade them.
 
 Use `sudo bash install.sh --source` to build the actual checkout, including any code changes since the pinned build. This slower path installs Docker if needed and compiles the kernel. Allow several GB of space. Docker may change firewall rules. The standalone `scripts/install.sh` below is for separately prepared files. Without a local asset directory it uses the latest stable release, which may be older. [Polska instrukcja instalacji](deploy/docs/operations-pl.md).
+
+## Upgrade from lab-f6b1a61
+
+Use the Git checkout on the installed Debian systemd server. Pause schedules, finish any pending jobs and keep workstations out of PXE during the restart.
+
+```bash
+git pull --ff-only origin main
+sudo bash install.sh --update
+```
+
+This checks the previous binaries, the queue and multicast sessions. It backs up SQLite, configuration and the three replaced files under `/var/backups/mist-*`. It tests a database copy and restarts Mist. A failed startup check triggers a rollback of the binaries. Image storage stays in place. Custom builds require a separate migration.
+
+Reload with Ctrl+F5. Under **PXE Menu**, enable **Show Deploy image** and set a PIN of 6–72 bytes. Register and enable the host, then capture and enable an image. **Deploy image** asks for confirmation before the PIN. A successful deployment overwrites the selected disk or partition. Old room schedules keep their original targets.
 
 ## Build a local installation set
 

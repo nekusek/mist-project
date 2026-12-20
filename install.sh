@@ -4,9 +4,9 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 MIST_INSTALL_LIBRARY=1 source ./scripts/install.sh
 
-LAB_TAG=lab-f6b1a61
+LAB_TAG=lab-30eb5e7
 LAB_ARCHIVE=mist-$LAB_TAG-amd64.tar.gz
-LAB_SHA256=7d2b8a191482baf5822750a24a5e53696504e149c05a95d9fe0baf1699eaa8c0
+LAB_SHA256=1e94839b19292ed25978a360f592fed8311be13847b9be2f0f04bffed56b5615
 
 download_lab() {
     step "Downloading Mist $LAB_TAG (39 MiB) and verifying SHA256" "Pobieranie Mist $LAB_TAG (39 MiB) i weryfikacja SHA256"
@@ -58,8 +58,12 @@ build_checkout() {
 }
 
 case "${1:-}" in
+    --update) [[ $# == 1 ]] || die "Use --update alone." "Użyj samego --update."
+              source ./scripts/upgrade-lab.sh
+              upgrade_lab ;;
     --source) shift; main --checkout "$@" </dev/null ;;
     --help|-h) echo 'sudo bash install.sh [--source] [--check | --plan]'
+               echo "sudo bash install.sh --update  (lab-f6b1a61 → $LAB_TAG)"
                echo 'Default / domyślnie: Mist Lab amd64 • --source: local build / kompilacja lokalna' ;;
     *) main --lab "$@" </dev/null ;;
 esac
