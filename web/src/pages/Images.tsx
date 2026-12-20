@@ -171,7 +171,7 @@ export function Images({ images, onRefresh, onNotify }: Props) {
                   {savedPct > 0 && (
                     <div>
                       <span className="text-slate-500 block">Saved</span>
-                      <span className="font-semibold text-emerald-500">{savedPct}%</span>
+                      <span className="font-semibold text-emerald-500">{savedPct===100?">99":savedPct}%</span>
                     </div>
                   )}
                   <div className="flex items-center gap-1">

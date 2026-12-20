@@ -150,7 +150,10 @@ func (s *Server) handleRoomDeployAll(w http.ResponseWriter, r *http.Request) {
 		ImageID   int64 `json:"image_id"`
 		WakeHosts bool  `json:"wake_hosts"`
 	}
-	_ = decodeJSON(r, &req)
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid task request")
+		return
+	}
 
 	imageID := req.ImageID
 	if imageID == 0 && room.DefaultImageID != nil {

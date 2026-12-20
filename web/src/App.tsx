@@ -386,7 +386,7 @@ export function App() {
 
           {jump?.tab===tab && <button className="mb-3 text-xs inline-flex gap-2 items-center" onClick={()=>setJump(null)}>Showing {jump.name} <X size={14}/></button>}
           {tab === "dashboard" && (
-            <Dashboard
+            <Dashboard admin={auth.user?.role==="admin"}
               data={dashboard}
               tasks={tasks}
               multicasts={multicasts}
@@ -432,7 +432,7 @@ export function App() {
           )}
           {tab === "pxe" && <PXEMenu onNotify={notify} />}
           {tab === "audit" && <AuditLogs logs={auditLogs} />}
-          {tab === "settings" && <Settings interfaces={interfaces} onNotify={notify} />}
+          {tab === "settings" && auth.user?.role==="admin" && <Settings interfaces={interfaces} onNotify={notify} />}
         </main>
       </div>
     </div>

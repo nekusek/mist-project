@@ -16,6 +16,10 @@ CID="$(docker create mist-initramfs-rootfs:latest /init)"
 trap 'docker rm -f "${CID}" >/dev/null 2>&1 || true' EXIT
 docker export "${CID}" | tar -C "${WORK_DIR}/rootfs" -xf -
 
+if [[ ! -s "$OUT_DIR/kernel-version.txt" || ! -d "$OUT_DIR/modules/lib/modules/$(cat "$OUT_DIR/kernel-version.txt")" ]]; then
+    echo "Build the matching kernel and modules first" >&2
+    exit 1
+fi
 if [ -d "${OUT_DIR}/modules/lib/modules" ]; then
     rm -rf "${WORK_DIR}/rootfs/lib/modules"
     cp -a "${OUT_DIR}/modules/lib/modules" "${WORK_DIR}/rootfs/lib/modules"
@@ -25,15 +29,15 @@ if [ -d "${OUT_DIR}/modules/lib/modules" ]; then
             "${WORK_DIR}/rootfs/lib/modules/${KVER}/kernel/sound" \
             "${WORK_DIR}/rootfs/lib/modules/${KVER}/kernel/drivers/gpu" \
             "${WORK_DIR}/rootfs/lib/modules/${KVER}/kernel/drivers/media"
-        if command -v depmod >/dev/null 2>&1; then
-            depmod -b "${WORK_DIR}/rootfs" "${KVER}"
-        fi
+        rm -f "${WORK_DIR}/rootfs/lib/modules/${KVER}/build" "${WORK_DIR}/rootfs/lib/modules/${KVER}/source"
+        depmod -b "${WORK_DIR}/rootfs" "${KVER}"
     fi
 fi
 
 chmod -R u+rX "${WORK_DIR}/rootfs"
 (
     cd "${WORK_DIR}/rootfs"
+    find . -exec touch -h -d "@${SOURCE_DATE_EPOCH:-1704067200}" {} +
     find . -print0 | LC_ALL=C sort -z | cpio --null -o --reproducible --format=newc --owner=+0:+0 | zstd -f -T0 -15 -o "${OUT_DIR}/tftp/initramfs-mist.cpio.zst"
 )
 

@@ -104,7 +104,7 @@ export function Settings({ interfaces, onNotify }: Props) {
     <div className="space-y-6">
       <div>
         <h2 className="text-xl font-bold tracking-tight">Settings, Users & Updates</h2>
-        <p className="text-xs text-slate-500">Configure network defaults, administrator accounts, and GitHub Releases auto-update.</p>
+        <p className="text-xs text-slate-500">Configure network defaults, administrator accounts, and GitHub Releases updates.</p>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">

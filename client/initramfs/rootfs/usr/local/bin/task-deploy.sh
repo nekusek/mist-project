@@ -1,17 +1,20 @@
 #!/bin/bash
 set -Eeuo pipefail
 source /usr/local/bin/disk-helper.sh
-trap 'report_progress failed 0 0 0 0 "Deploy failed at line $LINENO" || true' ERR
+phase="target disk selection"
+trap 'report_progress failed 0 0 0 0 "Deploy failed during $phase (line $LINENO)" || true' ERR
 disk=$(select_primary_disk)
 base="$MIST_SERVER/api/v1/stream"
 auth="X-Mist-Task-Token: $MIST_TASK_TOKEN"
 get() {
     curl -fsS --connect-timeout 10 --speed-limit 1 --speed-time 90 -H "$auth" "$base/$1"
 }
+phase="manifest and checksum verification"
 get "manifest/$MIST_IMAGE_SLUG" > /run/manifest.json
 manifest=/run/manifest.json
 table=/run/table
 get "deploy/$MIST_IMAGE_SLUG/partition_table.sfdisk" > "$table"
+phase="partition and disk compatibility checks"
 layout=$(jq -er .disk_layout "$manifest")
 source_size=$(jq -er .disk_size_bytes "$manifest")
 size=$(blockdev --getsize64 "$disk")
@@ -25,6 +28,7 @@ if ((MIST_PARTITION)); then
     target_layout=$(lsblk -dnro PTTYPE "$disk")
     [[ $target_layout == "$layout" || ( $layout == mbr && $target_layout == dos ) ]]
 else
+    phase="target capacity, layout or sector size check"
     check_geometry "$size" "$sector" "$source_size" "$table" "$layout"
 fi
 source_disk=$(jq -er .source_disk "$manifest")
@@ -50,6 +54,7 @@ for ((i=0;i<count;i++)); do
 done
 if ((!MIST_PARTITION)); then
     [[ $(grep -c '^/dev/' "$table") == "$count" ]]
+    phase="partition table dry run"
     sfdisk --no-act --wipe never "$disk" < "$table"
     if [[ $layout == mbr ]]; then
         get "deploy/$MIST_IMAGE_SLUG/mbr_backup.bin" > /run/mbr
@@ -57,9 +62,11 @@ if ((!MIST_PARTITION)); then
     fi
 fi
 report_progress active 0 0 0 "$total"
+phase="multicast readiness"
 wait_partition 1
 heartbeat 0 >/dev/null
 if ((!MIST_PARTITION)); then
+    phase="writing the partition table"
     sfdisk --wipe always --wipe-partitions always "$disk" < "$table"
     if [[ $layout == mbr ]]; then
         dd if=/run/mbr of="$disk" bs=446 count=1 conv=notrunc status=none
@@ -79,6 +86,7 @@ for ((i=0;i<count;i++)); do
     compressed=$(jq -er ".partitions[$i].compressed_bytes" "$manifest")
     target=$(part_dev "$disk" "$num")
     [[ -b $target && $(blockdev --getsize64 "$target") == "$(jq -er ".partitions[$i].size_bytes" "$manifest")" ]]
+    phase="restoring partition $num ($fs)"
     restore=("$(partclone_bin_for_fs "$fs")" -r -s - -o "$target" -q)
     if [[ ${restore[0]} == dd ]]; then restore=(dd of="$target" bs=1M conv=fsync status=none); fi
     if ((i>0)); then wait_partition "$((i+1))"; fi
@@ -95,6 +103,7 @@ for ((i=0;i<count;i++)); do
 done
 sync
 if ((!MIST_PARTITION)) && [[ $MIST_RESIZABLE == true ]] && ((size > source_size)); then
+    phase="filesystem expansion"
     resize_last_partition "$disk" "$layout" "$manifest"
 fi
 report_progress completed 100 0 "$total" "$total"

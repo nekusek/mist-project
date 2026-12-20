@@ -6,6 +6,7 @@ import type { AuditLog, BandwidthPoint, DashboardData, DiskImage, MulticastSessi
 import { formatBytes, statusColor } from "../utils/format";
 
 interface Props {
+  admin: boolean;
   data: DashboardData | null;
   tasks: Task[];
   multicasts: MulticastSession[];
@@ -15,7 +16,7 @@ interface Props {
   onNavigate: (tab: string) => void;
 }
 
-export function Dashboard({data,tasks,multicasts,images,bandwidth,auditLogs,onNavigate}: Props) {
+export function Dashboard({admin,data,tasks,multicasts,images,bandwidth,auditLogs,onNavigate}: Props) {
  const [version,setVersion]=useState("");
  useEffect(()=>{
    if(!data?.version || data.version==="dev")return;
@@ -39,7 +40,7 @@ export function Dashboard({data,tasks,multicasts,images,bandwidth,auditLogs,onNa
  ] as const;
  return <div className="overview">
   <div className="flex items-center justify-between flex-wrap gap-3"><h1>Overview</h1>
-   <div className="flex gap-2 text-xs items-center text-slate-500"><Server size={15}/> Mist {data.version} {version&&<button onClick={()=>onNavigate("settings")}>{version}</button>}</div>
+   <div className="flex gap-2 text-xs items-center text-slate-500"><Server size={15}/> Mist {data.version} {version&&(admin?<button onClick={()=>onNavigate("settings")}>{version}</button>:<span>{version}</span>)}</div>
   </div>
   <div className="stats">
    {kpis.map(([name,value,Icon,tab])=><button key={name} onClick={()=>onNavigate(tab)}><Icon size={18}/><span>{name}</span><b>{value}</b><ArrowUpRight size={14}/></button>)}
