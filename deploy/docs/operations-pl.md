@@ -37,7 +37,7 @@ Tryb standardowy obejmuje ustawienia sieci, katalog obrazów i DHCP. Tryb zaawan
 
 Przy DHCP na OPNsense wybierz **1** (`external`), jeśli serwer DHCP przekazuje także opcje rozruchowe. W trybie **2** (`proxy`) Mist odpowiada na żądania PXE, a istniejący serwer nadal przydziela adresy. Tryb **3** (`dhcp`) wymaga odizolowanego VLAN-u bez innego serwera DHCP, wpisania słowa `DHCP` i podania puli. Bramę w tej samej podsieci i serwer DNS można pominąć. Ich adresy nie mogą należeć do puli.
 
-Instalator pobierze [pakiet amd64 z plikami PXE](https://github.com/nekusek/mist-project/releases/tag/lab-9cd2b17) (około 39 MiB) i sprawdzi sumę SHA256. Panel i serwer powstaną lokalnie z kodu bieżącego katalogu. W razie potrzeby instalator pobierze zweryfikowane narzędzia Go i Node.js (w Alpine Node.js pochodzi z apk) oraz zależności projektu. Zapewnij kilka GB wolnego miejsca. Domyślna instalacja nie potrzebuje Dockera. Dopiero `sudo bash install.sh --source` kompiluje również jądro, iPXE i klienta, a w razie potrzeby instaluje Dockera. Docker może zmienić reguły zapory.
+Instalator pobierze [gotowy pakiet amd64 lab-6bd66fd](https://github.com/nekusek/mist-project/releases/tag/lab-6bd66fd) (około 39 MiB), sprawdzi sumę SHA256 z repozytorium i zweryfikuje pliki. Serwer, panel oraz klient PXE są gotowe do instalacji bez Dockera, Go i Node.js. Do samodzielnej kompilacji całego projektu służy `sudo bash install.sh --source`. Ten tryb wymaga kilku GB wolnego miejsca i w razie potrzeby instaluje Dockera, który może zmienić reguły zapory.
 
 Wybory pozostają w historii terminala. Użyj `sudo env NO_COLOR=1 MIST_PROGRESS=plain bash install.sh`, aby wyłączyć kolory i animację. Pełny przebieg znajdziesz w `/var/log/mist-install.*`. Ponowne uruchomienie instalatora zachowuje istniejące konta i konfigurację.
 
@@ -47,14 +47,13 @@ W trybie bezobsługowym podaj prywatne hasło przez `MIST_ADMIN_PASSWORD_FILE`. 
 
 ### Instalacja z gotowego pakietu
 
-Starsza paczka zawiera własny instalator. Opis nowego kreatora i kodu aktywacji dotyczy instalacji z bieżącego kodu na `main`.
-
-Na czystej maszynie rozpakuj lokalny pakiet, sprawdź jego sumę względem przekazanej oddzielnie i wejdź do katalogu `mist-lab-amd64`.
+Na czystej maszynie pobierz archiwum `mist-lab-6bd66fd-amd64.tar.gz` z wydania testowego. Sprawdź jego sumę, rozpakuj je i uruchom dołączony instalator. Archiwum zawiera serwer i pliki PXE. Instalacja zależności systemowych nadal może wymagać dostępu do repozytoriów dystrybucji.
 
 ```sh
-sha256sum -c checksums.txt
-sh scripts/install.sh --check
-sudo env MIST_ASSET_DIR="$PWD" sh scripts/install.sh
+echo '4eb40473ce4e98553e5d8e6ced6bb297c78dc16e148123086afe2c8879db1cc3  mist-lab-6bd66fd-amd64.tar.gz' | sha256sum -c - &&
+tar -xzf mist-lab-6bd66fd-amd64.tar.gz &&
+cd mist-lab &&
+sudo bash install.sh
 ```
 
 1. Wskaż interfejs PXE i interfejs multicastu. Zachowaj dotychczasowe IPv4 lub skonfiguruj adres statyczny. Ustaw port 80 lub inny wolny port. Nie używaj adresu przydzielanego losowo przez DHCP.
@@ -81,9 +80,9 @@ sudo env MIST_ASSET_DIR="$PWD" MIST_NONINTERACTIVE=1 \
 
 Skrypt obsługuje gałęzie pakietowe Debian/Ubuntu, Alpine, Arch i rodziny RHEL/Fedora. Dostępność programu `udp-sender` zależy od repozytoriów dystrybucji. W razie braku zainstaluj sprawdzone udpcast z zaufanego repozytorium. Pakiet lokalny zawiera klienta udp-receiver, a serwer korzysta z narzędzia systemowego. Dla OpenRC użyj `rc-service mist status` oraz `rc-service mist-pxe status`. Nie wyłączaj SELinux. Sprawdź odmowy AVC i kontekst TFTP poleceniami `ausearch -m AVC -ts recent`, `ls -Zd` i `matchpathcon`. Nadaj lokalne reguły dotyczące tylko wybranych ścieżek i portów zgodnie z polityką szkoły. Instalator nie zmienia ACL sieci ani reguł firewalla.
 
-## Aktualizacja z lab-042682e, lab-30eb5e7 lub lab-f6b1a61
+## Aktualizacja z lab-9cd2b17, lab-042682e, lab-30eb5e7 lub lab-f6b1a61
 
-Aktualizator `--update` pobiera wydanie `lab-9cd2b17`. Nie instaluje nowszego kodu z gałęzi `main`. Wstrzymaj harmonogramy, poczekaj na zakończenie zadań i sesji multicast. Nie uruchamiaj klientów przez PXE w trakcie aktualizacji. W katalogu repozytorium na serwerze Debian amd64 z systemd wykonaj
+Aktualizator `--update` pobiera wydanie `lab-6bd66fd`. Zachowuje konta, adres IP, tryb DHCP i obrazy. Dla lokalnych kompilacji oznaczonych `main-…` potrzebna jest osobna migracja. Wstrzymaj harmonogramy, poczekaj na zakończenie zadań i sesji multicast. Nie uruchamiaj klientów przez PXE w trakcie aktualizacji. W katalogu repozytorium na serwerze Debian amd64 z systemd wykonaj
 
 ```bash
 git pull --ff-only origin main

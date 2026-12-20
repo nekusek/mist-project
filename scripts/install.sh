@@ -557,10 +557,8 @@ summary() {
         msg 'Docker may change host firewall rules. Allow several GB of free disk space.' \
             'Docker może zmienić reguły zapory hosta. Zapewnij kilka GB wolnego miejsca.'
     elif [ "$lab_build" = 1 ]; then
-        msg "  PXE          $LAB_TAG · 39 MiB · build only web and server locally" \
-            "  PXE          $LAB_TAG · 39 MiB · lokalna kompilacja panelu i serwera"
-        msg '  Tools        Node.js and Go (temporary downloads if needed)' \
-            '  Narzędzia    Node.js i Go (tymczasowe pobranie w razie potrzeby)'
+        msg "  Mist Lab     $LAB_TAG · 39 MiB · prebuilt server and PXE" \
+            "  Mist Lab     $LAB_TAG · 39 MiB · gotowy serwer i pliki PXE"
     else
         msg "  Assets       ${MIST_ASSET_DIR:-$BASE}" "  Pliki        ${MIST_ASSET_DIR:-$BASE}"
     fi
@@ -758,7 +756,7 @@ main() {
         source_build=1 total=7
         shift
     elif [ "${1:-}" = --lab ] && command -v download_lab >/dev/null; then
-        lab_build=1 total=7
+        lab_build=1 total=6
         shift
     fi
     action=${1:-install}
@@ -858,7 +856,6 @@ main() {
         build_checkout
     elif [ "$lab_build" = 1 ]; then
         download_lab
-        build_console
     fi
     stage
     install_files

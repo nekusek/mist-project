@@ -54,7 +54,7 @@ upgrade_lab() (
     origin="http://127.0.0.1$(jq -r .listen_addr "$config")"
     files=("$server" "$tftp/undionly.kpxe" "$tftp/initramfs-mist.cpio.zst")
     names=(mist-server-linux-amd64 undionly.kpxe initramfs-mist.cpio.zst)
-    # Known lab-f6b1a61, lab-30eb5e7 and lab-042682e files. Never overwrite local builds.
+    # Known lab-f6b1a61, lab-30eb5e7, lab-042682e and lab-9cd2b17 files. Never overwrite local builds.
     old=(b421a9d03e36770cb7699229b897a2c6fd8ef2549ab3c6aeb56779e4f4d2aa74
          2158df7cada83096a8e5f8ac04eb962c58906024a01bf20d25ed2251c4f70cb5
          fe6c890a374b27edada4ba78c916b07022733ad7fc75ad03df791e8f2c574772)
@@ -64,6 +64,8 @@ upgrade_lab() (
     bilingual=(b21ed14bd11f9cba3ab37c54be2e820529d83c99476c8ab63e7e3956c3580282
                d3649a1b61bf229dc222f0d719f58f44cc6cad428530de77e654451c5bd3f8df
                90def7fc23a7063354850b88efd151795e4b56cf4e0a3f142681008df512a89d)
+    # lab-9cd2b17 changed only the server compared with lab-042682e.
+    compact_server=0854f5d8c6341c7eeffba07d32a5baf26fec5747507c2faefaffdcdd60742593
     stopped=0 swapping=0 bin_stage='' boot_stage=''
     TMP_DIR=$(mktemp -d)
     trap lab_finish EXIT
@@ -77,7 +79,8 @@ upgrade_lab() (
         [[ -f $file && ! -L $file ]] || die "Unexpected path $file" "Sprawdź ścieżkę $file"
         if ! cmp -s "$file" "$MIST_ASSET_DIR/${names[i]}"; then
             digest=$(sha256sum <"$file")
-            [[ $digest == "${old[i]}  -" || $digest == "${classic[i]}  -" || $digest == "${bilingual[i]}  -" ]] ||
+            [[ $digest == "${old[i]}  -" || $digest == "${classic[i]}  -" || $digest == "${bilingual[i]}  -" ||
+               ( $i == 0 && $digest == "$compact_server  -" ) ]] ||
                 die "Unknown build or modified file $file" "Nieznana wersja lub zmieniony plik $file"
             changed=1
         fi
