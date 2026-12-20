@@ -114,7 +114,7 @@ cat >"$tmp/network-test" <<'STUB'
 set -eu
 MIST_INSTALL_LIBRARY=1
 . "$tmp/network-lib"
-BATCH=1
+BATCH=${2:-1}
 TMP_DIR=$tmp
 server=mock-mist
 backend=$1
@@ -144,6 +144,33 @@ for backend in ifupdown Netplan NetworkManager; do
     test ! -e "$tmp/etc/netplan/99-mist-ens18.yaml"
 done
 grep 'nmcli connection up uuid test-id' "$tmp/network.log"
+
+# Match the installer: stdin is /dev/null, replies arrive on /dev/tty.
+# Bound the test in case a background terminal reader stops on SIGTTIN.
+network_prompt() {
+    MIST_LANG="$1" timeout 6 script -qec \
+        'bash "$tmp/network-test" ifupdown 0 </dev/null' /dev/null >"$tmp/result"
+}
+for reply in n '' invalid; do
+    if network_prompt pl <<<"$reply"; then exit 1; fi
+    grep -F 'Anulowano zmianę sieci.' "$tmp/result"
+    cmp "$tmp/original" "$tmp/etc/network/interfaces"
+    cmp "$tmp/resolver" "$tmp/etc/resolv.conf"
+done
+for lang_reply in 'pl t' 'pl tak' 'en y' 'en yes'; do
+    network_prompt "${lang_reply% *}" <<<"${lang_reply#* }"
+    grep -F 'address 192.0.2.10/24' "$tmp/etc/network/interfaces"
+    grep -F 'nameserver 192.0.2.2' "$tmp/etc/resolv.conf"
+    cp "$tmp/original" "$tmp/etc/network/interfaces"
+    cp "$tmp/resolver" "$tmp/etc/resolv.conf"
+done
+# Shorten only the fixture deadline and keep the terminal open without replying.
+sed -i 's/set -- 90 sh -c/set -- 1 sh -c/' "$tmp/network-lib"
+if network_prompt en < <(sleep 3); then exit 1; fi
+grep -F 'Network confirmation timed out.' "$tmp/result"
+cmp "$tmp/original" "$tmp/etc/network/interfaces"
+cmp "$tmp/resolver" "$tmp/etc/resolv.conf"
+
 sh "$tmp/network-test" ifupdown
 grep 'iface ens19 inet dhcp' "$tmp/etc/network/interfaces"
 grep 'address 192.0.2.10/24' "$tmp/etc/network/interfaces"

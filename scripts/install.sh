@@ -448,7 +448,18 @@ apply_network() (
     if [ "$BATCH" = 0 ]; then
         msg "Keep $cidr on $iface? Automatic rollback in 90 s. (y/N)" \
             "Zachować $cidr na $iface? Automatyczne wycofanie za 90 s. (t/N)" >/dev/tty
-        answer=$(timeout 90 sh -c 'IFS= read -r reply && printf "%s" "$reply"' </dev/tty) || answer=''
+        # GNU timeout otherwise moves the reader to a background process group
+        # where reading /dev/tty triggers SIGTTIN. BusyBox stays in the foreground.
+        set -- 90 sh -c 'IFS= read -r reply && printf "%s" "$reply"'
+        if timeout --help 2>&1 | grep -q -- '--foreground'; then
+            set -- --foreground "$@"
+        fi
+        answer=$(timeout "$@" </dev/tty) || {
+            case $? in
+                124|143) die 'Network confirmation timed out.' 'Minął czas na zatwierdzenie ustawień sieci.' ;;
+                *) die 'Cannot read network confirmation.' 'Nie można odczytać potwierdzenia ustawień sieci.' ;;
+            esac
+        }
         case "$answer" in
             y|Y|yes|t|T|tak) ;;
             *) die 'Network change cancelled.' 'Anulowano zmianę sieci.' ;;
