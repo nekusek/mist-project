@@ -7,8 +7,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -120,4 +122,35 @@ func (s *Server) validSession(token string) (*sessionClaims, error) {
 		return nil, errors.New("session invalidated")
 	}
 	return claims, nil
+}
+
+type attemptLimit struct {
+	mu    sync.Mutex
+	reset time.Time
+	hits  map[string]int
+}
+
+func (a *attemptLimit) allow(key string, now time.Time) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !now.Before(a.reset) {
+		a.hits = make(map[string]int)
+		a.reset = now.Add(time.Minute)
+	}
+	if a.hits[key] >= 12 || (len(a.hits) >= 4096 && a.hits[key] == 0) {
+		return false
+	}
+	a.hits[key]++
+	return true
+}
+func (a *attemptLimit) limit(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+		if !a.allow(ip, time.Now()) {
+			w.Header().Set("Retry-After", "60")
+			writeError(w, 429, "Too many authentication attempts")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }

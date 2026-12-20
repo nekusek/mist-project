@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mist-project/mist/internal/config"
 	"github.com/mist-project/mist/internal/db"
@@ -146,4 +147,20 @@ func TestBootAndTaskPermissions(t *testing.T) {
 	must(store.CancelTask(task.ID))
 	call("POST", path+"heartbeat", "", v.Token, 403)
 	call("POST", path+"progress", `{"status":"completed"}`, v.Token, 401)
+}
+
+func TestAuthenticationBudgetAndCSV(t *testing.T) {
+	a := attemptLimit{}
+	now := time.Now()
+	for range 12 {
+		if !a.allow("first", now) {
+			t.Fatal("early throttle")
+		}
+	}
+	if a.allow("first", now) || !a.allow("second", now) || !a.allow("first", now.Add(time.Minute)) {
+		t.Fatal("invalid budget or reset")
+	}
+	if csvField("  =1+1") != "'  =1+1" || csvField("normal") != "normal" {
+		t.Fatal("unsafe CSV")
+	}
 }

@@ -23,15 +23,16 @@ import (
 )
 
 type Server struct {
-	Metrics sysinit.Sampler
-	cfg     *config.Config
-	cfgMu   sync.RWMutex
-	store   *db.Store
-	storage *storage.Manager
-	mcast   *multicast.Manager
-	hub     *ws.Hub
-	updater *updater.Service
-	version string
+	attempts attemptLimit
+	Metrics  sysinit.Sampler
+	cfg      *config.Config
+	cfgMu    sync.RWMutex
+	store    *db.Store
+	storage  *storage.Manager
+	mcast    *multicast.Manager
+	hub      *ws.Hub
+	updater  *updater.Service
+	version  string
 }
 
 func NewServer(cfg *config.Config, store *db.Store, st *storage.Manager, mcast *multicast.Manager, hub *ws.Hub, upd *updater.Service, version string) *Server {
@@ -53,6 +54,8 @@ func (s *Server) Router() http.Handler {
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("X-Frame-Options", "DENY")
+			w.Header().Set("Referrer-Policy", "no-referrer")
 			if strings.HasPrefix(r.URL.Path, "/api/") {
 				w.Header().Set("Cache-Control", "no-store")
 			}
@@ -68,15 +71,15 @@ func (s *Server) Router() http.Handler {
 		})
 
 		api.Get("/auth/me", s.handleAuthMe)
-		api.Post("/auth/setup", s.handleAuthSetup)
-		api.Post("/auth/login", s.handleAuthLogin)
+		api.With(s.attempts.limit).Post("/auth/setup", s.handleAuthSetup)
+		api.With(s.attempts.limit).Post("/auth/login", s.handleAuthLogin)
 		api.Post("/auth/logout", s.handleAuthLogout)
 
 		api.Get("/ipxe/boot", s.handleIPXEBoot)
 		api.Get("/ipxe/bg.png", s.handleIPXEBGGet)
-		api.Post("/ipxe/quick-deploy", s.handleIPXEQuickDeploy)
-		api.Post("/ipxe/quick-capture", s.handleIPXEQuickCapture)
-		api.Post("/ipxe/join-multicast", s.handleIPXEJoinMulticast)
+		api.With(s.attempts.limit).Post("/ipxe/quick-deploy", s.handleIPXEQuickDeploy)
+		api.With(s.attempts.limit).Post("/ipxe/quick-capture", s.handleIPXEQuickCapture)
+		api.With(s.attempts.limit).Post("/ipxe/join-multicast", s.handleIPXEJoinMulticast)
 
 		api.Get("/agent/rooms", s.handleAgentRooms)
 		api.Get("/agent/images", s.handleAgentImages)

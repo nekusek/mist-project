@@ -213,6 +213,13 @@ func (s *Server) handleRoomClearTasks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+func csvField(value string) string {
+	trimmed := strings.TrimSpace(value)
+	if len(trimmed) > 0 && strings.ContainsAny(trimmed[:1], "=+-@") {
+		return "'" + value
+	}
+	return value
+}
 func (s *Server) handleExportHostsCSV(w http.ResponseWriter, r *http.Request) {
 	hosts, err := s.store.ListHosts(nil)
 	if err != nil {
@@ -224,7 +231,11 @@ func (s *Server) handleExportHostsCSV(w http.ResponseWriter, r *http.Request) {
 	cw := csv.NewWriter(w)
 	_ = cw.Write([]string{"name", "mac", "room", "ip_address", "boot_mode", "asset_tag", "notes"})
 	for _, h := range hosts {
-		_ = cw.Write([]string{h.Name, h.PrimaryMAC, h.RoomName, h.IPAddress, h.BootMode, h.AssetTag, h.Notes})
+		row := []string{h.Name, h.PrimaryMAC, h.RoomName, h.IPAddress, h.BootMode, h.AssetTag, h.Notes}
+		for i, v := range row {
+			row[i] = csvField(v)
+		}
+		_ = cw.Write(row)
 	}
 	cw.Flush()
 }
@@ -272,6 +283,13 @@ func (s *Server) handleImportHostsCSV(w http.ResponseWriter, r *http.Request) {
 				rid = &found
 			}
 		}
+		var address, mode string
+		if len(rec) >= 4 {
+			address = strings.TrimSpace(rec[3])
+		}
+		if len(rec) >= 5 {
+			mode = strings.TrimSpace(rec[4])
+		}
 		var assetTag, notes string
 		if len(rec) >= 6 {
 			assetTag = strings.TrimSpace(rec[5])
@@ -280,8 +298,8 @@ func (s *Server) handleImportHostsCSV(w http.ResponseWriter, r *http.Request) {
 			notes = strings.TrimSpace(rec[6])
 		}
 		if _, err := s.store.CreateHost(&models.Host{
-			Name:            name,
-			PrimaryMAC:      mac,
+			Name:       name,
+			PrimaryMAC: mac, IPAddress: address, BootMode: mode,
 			RoomID:          rid,
 			AssetTag:        assetTag,
 			Notes:           notes,
