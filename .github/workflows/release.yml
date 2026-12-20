@@ -30,7 +30,8 @@ jobs:
           go vet ./...
           go test ./...
           sh scripts/test-install.sh
-          shellcheck -S warning scripts/*.sh scripts/lab/*.sh client/*.sh client/*/*.sh client/initramfs/rootfs/init client/initramfs/rootfs/usr/local/bin/*
+          bash scripts/test-wizard.sh
+          shellcheck -S warning install.sh scripts/*.sh scripts/lab/*.sh client/*.sh client/*/*.sh client/initramfs/rootfs/init client/initramfs/rootfs/usr/local/bin/*
       - name: Build static mist-server binaries
         run: |
           mkdir -p dist-release

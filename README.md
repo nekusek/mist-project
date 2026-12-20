@@ -13,6 +13,25 @@ Mist is a GPLv3 network imaging server for school computer labs. Go embeds the R
 
 One writable fixed disk must be visible. Multi-disk mapping, shrinking, native FOG archive import, storage replication and an installed Windows/Linux management agent remain outside the working feature set. Snapin definitions and assignments do not execute software. AD joins, remote scripts and OS renaming need an authenticated agent.
 
+## Install from a clone
+
+Use a fresh Debian 13 amd64 VM with systemd, a stable IPv4 address, Git and Internet access. The source installer also accepts Ubuntu amd64 with systemd. Start on an isolated lab network.
+
+```bash
+git clone --branch main https://github.com/nekusek/mist-project.git
+cd mist-project
+sudo bash install.sh
+```
+
+Choose **1 Polski** or **2 English**. Run `bash install.sh --plan` to preview your choices without installing packages or entering a password. The preview needs `ip` and `ss` from iproute2. Use `bash install.sh --check` for system and address detection.
+
+* Standard setup asks about PXE, multicast, HTTP, storage, DHCP and the administrator. Advanced setup also selects the first of 100 multicast UDP ports and the number of parallel kernel and iPXE build jobs.
+* Keep `external` for a school DHCP server that already supplies boot options. Use `proxy` to have Mist supply boot options only. Choose `dhcp` solely on an isolated VLAN with no other DHCP server. Type `DHCP` to confirm and supply a lease range. Optional gateway and DNS addresses must be outside the pool.
+* Review the plan before confirming. Minimal systems may ask to install network tools first. The installer uses APT for dependencies, including Docker if needed. Docker may change firewall rules. Allow several GB of disk space for images and the build cache. The first build includes a full kernel compilation.
+* Docker builds the checked-out console, server and boot files. Follow live output and the private log under `/var/log/mist-install.*`. The final report includes the panel URL, boot files and firewall guidance. Existing installations are preserved. This command does not upgrade them.
+
+The root `install.sh` builds local sources. The standalone `scripts/install.sh` below installs prebuilt files and defaults to GitHub Releases when no local directory is given. [Polska instrukcja instalacji](deploy/docs/operations-pl.md).
+
 ## Build a local installation set
 
 Use a Debian 13 amd64 builder with Docker Engine, Git, Go 1.26.12, Node.js 22 and npm. Allow enough space for kernel sources and object files.

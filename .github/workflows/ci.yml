@@ -54,9 +54,11 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
       - run: |
+          bash -n install.sh
           dash -n scripts/install.sh
           sh scripts/test-install.sh
-          shellcheck -S warning scripts/*.sh scripts/lab/*.sh client/initramfs/rootfs/init client/initramfs/rootfs/usr/local/bin/*
+          bash scripts/test-wizard.sh
+          shellcheck -S warning install.sh scripts/*.sh scripts/lab/*.sh client/initramfs/rootfs/init client/initramfs/rootfs/usr/local/bin/*
           for file in scripts/lab/*.sh client/initramfs/rootfs/init client/initramfs/rootfs/usr/local/bin/*.sh; do bash -n "$file"; done
           shellcheck -S warning client/build-all.sh client/ipxe/build-ipxe.sh client/kernel/build-kernel.sh client/initramfs/build-initramfs.sh
 

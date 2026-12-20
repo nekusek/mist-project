@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUT_DIR="${OUT_DIR:-${SCRIPT_DIR}/../out}"
-WORK_DIR="${SCRIPT_DIR}/build"
+WORK_DIR="${MIST_INITRAMFS_WORK_DIR:-${SCRIPT_DIR}/build}"
 
 mkdir -p "${OUT_DIR}/tftp" "${WORK_DIR}"
 

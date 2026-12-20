@@ -7,9 +7,9 @@ export MIST_MCAST_IFACE="$MIST_PXE_IFACE"
 export MIST_HTTP_PORT=19001
 TMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TMP_DIR"' EXIT
-sed '/^main "\$@"/,$d' "$(dirname "$0")/install.sh" >"$TMP_DIR/functions"
+MIST_INSTALL_LIBRARY=1
 # shellcheck disable=SC1091
-. "$TMP_DIR/functions"
+. "$(dirname "$0")/install.sh"
 ARCH="$(detect_arch)"
 export ARCH
 export BATCH=1

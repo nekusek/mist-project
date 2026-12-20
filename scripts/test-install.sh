@@ -4,7 +4,8 @@ cd "$(dirname "$0")"
 sh -s -- --check <install.sh
 TMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TMP_DIR"' EXIT
-sed '/^main "\$@"/,$d' install.sh >"$TMP_DIR/functions"
+export MIST_INSTALL_LIBRARY=1
+cp install.sh "$TMP_DIR/functions"
 # shellcheck disable=SC1091
 . "$TMP_DIR/functions"
 export BASE=https://example.invalid

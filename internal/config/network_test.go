@@ -54,3 +54,30 @@ func TestPreserveOverrides(t *testing.T) {
 		t.Fatal("port mismatch")
 	}
 }
+
+func TestDHCPOptions(t *testing.T) {
+	c := Default()
+	c.PXEIface, c.PXEMode = "ens18", "dhcp"
+	c.DHCPStart, c.DHCPEnd = "192.0.2.20", "192.0.2.100"
+	p := netip.MustParsePrefix("192.0.2.2/24")
+	if s, err := c.renderDNS(p); err != nil || !strings.Contains(s, "option:router\ndhcp-option=option:dns-server\n") {
+		t.Fatal(s, err)
+	}
+	c.DHCPGateway, c.DHCPDNS = "192.0.2.1", "198.51.100.10"
+	if s, err := c.renderDNS(p); err != nil || !strings.Contains(s, "option:router,192.0.2.1\ndhcp-option=option:dns-server,198.51.100.10\n") {
+		t.Fatal(s, err)
+	}
+	for _, bad := range []string{"192.0.2.20", "192.0.2.255", "198.51.100.1", "127.0.0.1", "0.0.0.0", "192.0.2.1\nport=53"} {
+		c.DHCPGateway = bad
+		if _, err := c.renderDNS(p); err == nil {
+			t.Fatal(bad)
+		}
+	}
+	c.DHCPGateway = ""
+	for _, bad := range []string{"::1", "192.0.2.100", "192.0.2.5,192.0.2.6"} {
+		c.DHCPDNS = bad
+		if _, err := c.renderDNS(p); err == nil {
+			t.Fatal(bad)
+		}
+	}
+}

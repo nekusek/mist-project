@@ -53,7 +53,25 @@ func (c *Config) renderDNS(prefix netip.Prefix) (string, error) {
 		if !prefix.Contains(lo) || !prefix.Contains(hi) || lo.Compare(hi) > 0 || lo == prefix.Masked().Addr() || !prefix.Contains(hi.Next()) || lo.Compare(ip) <= 0 && hi.Compare(ip) >= 0 {
 			return "", fmt.Errorf("invalid DHCP pool or overlaps server IP")
 		}
-		conf += fmt.Sprintf("dhcp-range=%s,%s,1h\ndhcp-option=option:router\ndhcp-option=option:dns-server\ndhcp-leasefile=/var/lib/mist/dhcp.leases\n", lo, hi)
+		conf += fmt.Sprintf("dhcp-range=%s,%s,1h\n", lo, hi)
+		// Empty options suppress dnsmasq's default of advertising itself.
+		for _, opt := range []struct{ name, value string }{
+			{"router", c.DHCPGateway}, {"dns-server", c.DHCPDNS},
+		} {
+			conf += "dhcp-option=option:" + opt.name
+			if opt.value != "" {
+				addr, err := netip.ParseAddr(opt.value)
+				if err != nil || !addr.Is4() || !addr.IsGlobalUnicast() ||
+					(lo.Compare(addr) <= 0 && addr.Compare(hi) <= 0) ||
+					(opt.name == "router" && !prefix.Contains(addr)) ||
+					(prefix.Contains(addr) && (addr == prefix.Masked().Addr() || !prefix.Contains(addr.Next()))) {
+					return "", fmt.Errorf("invalid DHCP %s address or overlaps pool", opt.name)
+				}
+				conf += "," + addr.String()
+			}
+			conf += "\n"
+		}
+		conf += "dhcp-leasefile=/var/lib/mist/dhcp.leases\n"
 	default:
 		return "", fmt.Errorf("expected external, proxy or dhcp")
 	}

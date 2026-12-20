@@ -30,6 +30,8 @@ type Config struct {
 	PXEMode       string            `json:"pxe_mode,omitempty"`
 	DHCPStart     string            `json:"dhcp_start,omitempty"`
 	DHCPEnd       string            `json:"dhcp_end,omitempty"`
+	DHCPGateway   string            `json:"dhcp_gateway,omitempty"`
+	DHCPDNS       string            `json:"dhcp_dns,omitempty"`
 	TLSCert       string            `json:"tls_cert,omitempty"`
 	TLSKey        string            `json:"tls_key,omitempty"`
 	ConfigFile    string            `json:"-"`

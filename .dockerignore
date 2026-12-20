@@ -1,0 +1,15 @@
+**
+!go.mod
+!go.sum
+!cmd/**
+!internal/**
+!client/ipxe/**
+!client/kernel/**
+client/*/build
+!web/embed.go
+!web/index.html
+!web/package*.json
+!web/tsconfig*.json
+!web/vite.config.ts
+!web/src/**
+!web/public/**

@@ -4,7 +4,29 @@
 
 Pakiet amd64 w tej gałęzi jest kompilacją `dev` do laboratorium. Nie wystawiaj interfejsu do Internetu. Przed podłączeniem pracowni wydziel sieć zarządzania, zabezpiecz dostęp do serwera i klienta rozruchowego oraz wykonaj kopie danych testowych. Zlecone zadanie może rozpocząć zapis przy następnym rozruchu PXE, także po WoL.
 
-Na czystej maszynie Debian 13 ze stałym adresem IPv4 i systemd rozpakuj lokalny pakiet, sprawdź jego sumę względem przekazanej oddzielnie i wejdź do katalogu `mist-lab-amd64`. Przy instalacji z kodu użyj instrukcji budowania w README i ustaw `MIST_ASSET_DIR` na katalog `dist/lab`.
+### Instalacja z GitHuba
+
+Przygotuj czysty Debian 13 amd64 z systemd, stałym adresem IPv4, Gitem i dostępem do Internetu. Kreator obsługuje też Ubuntu amd64 z systemd. Wykonaj w terminalu
+
+```bash
+git clone --branch main https://github.com/nekusek/mist-project.git
+cd mist-project
+sudo bash install.sh
+```
+
+Na początku wybierz **1 Polski** albo **2 English**. Polecenie `bash install.sh --plan` pozwala przejść przez wszystkie ustawienia bez wprowadzania zmian i podawania hasła. Potrzebuje narzędzi `ip` i `ss` z pakietu iproute2. Podczas instalacji na minimalnym systemie kreator może najpierw poprosić o zgodę na doinstalowanie zależności.
+
+Tryb standardowy obejmuje ustawienia sieci, katalog obrazów, konto i DHCP. Tryb zaawansowany dodaje wybór pierwszego portu multicastu (liczba parzysta od 1024 do 65436, domyślnie 9000) i liczby równoległych zadań kompilacji iPXE oraz jądra (1–64, domyślnie 4). Multicast korzysta ze 100 kolejnych portów UDP. Dostosuj reguły zapory do ustawionego zakresu.
+
+Przy szkolnym DHCP korzystaj z `external`, jeśli serwer DHCP przekazuje także opcje rozruchowe. W trybie `proxy` Mist odpowiada na żądania PXE, a istniejący serwer nadal przydziela adresy. Tryb `dhcp` wymaga odizolowanego VLAN-u bez innego serwera DHCP, wpisania słowa `DHCP` i podania puli. Bramę w tej samej podsieci i serwer DNS można pominąć. Ich adresy nie mogą należeć do puli.
+
+Po zatwierdzeniu planu instalator pobierze zależności i w razie potrzeby zainstaluje Dockera. Docker może zmienić reguły zapory. Zapewnij kilka GB wolnego miejsca na obrazy i pamięć podręczną. Podczas pierwszej kompilacji jądra obserwuj komunikaty w terminalu i w dzienniku `/var/log/mist-install.*`. Kreator buduje lokalną wersję kodu. Nie pobiera serwera z GitHub Releases. Ponowne uruchomienie zachowuje istniejącą konfigurację i nie aktualizuje serwera.
+
+W trybie bezobsługowym użyj zmiennych opisanych niżej z `sudo env … bash install.sh` bez `MIST_ASSET_DIR`. Możesz dodatkowo ustawić `MIST_LANG=pl`, `MIST_PROFILE=2`, `MIST_JOBS=4`, `MIST_MCAST_BASE_PORT=9000`. Tryb własnego DHCP wymaga `MIST_CONFIRM_DHCP=DHCP`, `MIST_DHCP_START` i `MIST_DHCP_END`. Opcjonalne adresy to `MIST_DHCP_GATEWAY` i `MIST_DHCP_DNS`.
+
+### Instalacja z gotowego pakietu
+
+Na czystej maszynie rozpakuj lokalny pakiet, sprawdź jego sumę względem przekazanej oddzielnie i wejdź do katalogu `mist-lab-amd64`.
 
 ```sh
 sha256sum -c checksums.txt
