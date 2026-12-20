@@ -1,0 +1,101 @@
+# Mist installation and operations
+
+[Project overview](../../README.md) · [Polski](operations-pl.md)
+
+Mist is a GPLv3 network imaging server for school computer labs. Go embeds the React console, streams disk images and coordinates udpcast. SQLite stores inventory, operator accounts, jobs, schedules and the active image manifests. The x86-64 PXE client uses iPXE, Linux 6.12 LTS and an Alpine initramfs.
+
+**This branch is for lab validation.** Deploy the server and boot files from the same build. Start on an isolated VLAN with a disposable workstation. Keep a separate backup of production images and the database.
+
+## What works in this branch
+
+* Register multiple NICs per workstation. Search by name, MAC or image with Ctrl+K. Inspect hardware, activity and task history. Administrators can queue work, viewers have read-only API access.
+* Capture and restore a fixed disk, or restore a single matching partition without rewriting the partition table. Stream Partclone or raw data through Zstandard. Preserve previous generations and verify new captures with SHA256. Use the default directory or named, locally mounted volumes.
+* Deploy to selected hosts or schedule work for all enabled hosts on this server. Named multicast sessions coordinate readiness for each partition, manage port pairs and report sender statistics and receiver state. The dashboard reads Linux counters and actual job records.
+* Manage boot menus, run diagnostics, set a separate operator password for manual imaging and join a waiting multicast session. Legacy BIOS and x86-64 UEFI boot files use DHCP next-server and a generated `mist.ipxe`.
+
+One writable fixed disk must be visible. Multi-disk mapping, shrinking, native FOG archive import, storage replication and an installed Windows/Linux management agent remain outside the working feature set. Snapin definitions and assignments do not execute software. AD joins, remote scripts and OS renaming need an authenticated agent.
+
+## Install from a clone
+
+Use a fresh Debian 13 amd64 VM with systemd, a stable IPv4 address, Git and Internet access. The source installer also accepts Ubuntu amd64 with systemd. Start on an isolated lab network.
+
+```bash
+git clone --branch main https://github.com/nekusek/mist-project.git
+cd mist-project
+sudo bash install.sh
+```
+
+Choose **1 Polski** or **2 English**. Run `bash install.sh --plan` for a read-only preview. It needs `ip` and `ss` from iproute2. Use `bash install.sh --check` for system and address detection.
+
+* Accept the suggested OS family or select Debian/Ubuntu, RHEL/Fedora, Arch or Alpine. Mist checks the package manager before installation. Advanced setup also selects the first of 100 multicast UDP ports and, for full source builds, the number of parallel build jobs.
+* Keep the current server address by default. From a local console you can set a static IPv4 address, prefix, gateway and DNS on a simple ifupdown or NetworkManager profile, or switch a simple Netplan DHCP profile to static. Verify the proposed changes. Mist saves the previous network configuration under `/var/backups/mist-network.*` and attempts rollback if activation fails or you do not confirm within 90 seconds. Avoid changing the network over SSH.
+* Choose **1 external** when OPNsense provides DHCP and PXE options, or **2 proxy** when Mist should supply PXE options only. **3 dhcp** requires confirmation by typing `DHCP` and an isolated VLAN with no other DHCP service. Choose a pool that excludes the server, gateway and DNS.
+* The amd64 installer downloads [Mist Lab 6bd66fd](https://github.com/nekusek/mist-project/releases/tag/lab-6bd66fd) (about 39 MiB). It verifies the pinned SHA256 before extraction and checks each file. The server, console and PXE client are prebuilt. To rebuild everything locally, run `sudo bash install.sh --source`. This requires several GB of space and Docker, which may change firewall rules.
+* The terminal keeps the choices and shows progress. Use `NO_COLOR=1` for plain colours or `MIST_PROGRESS=plain` for streaming command output. See `/var/log/mist-install.*` for logs.
+
+**First sign-in on a fresh interactive installation.** Keep the one-time setup code printed in the terminal. Enter `mist` and `password` on the sign-in page, type the code and choose a different password (8–72 bytes). The temporary password alone cannot open a dashboard session. Complete setup on a trusted network because HTTP transmits credentials in clear text. Existing installations and accounts are preserved. For unattended installs, supply a private password via `MIST_ADMIN_PASSWORD_FILE` instead.
+
+## Upgrade
+
+Supported starting versions are `lab-9cd2b17`, `lab-042682e`, `lab-30eb5e7` and `lab-f6b1a61`.
+
+The release updater targets `lab-6bd66fd`. Existing logins, IP settings and DHCP mode stay unchanged. Local builds labelled `main-…` require a separate migration. Use the Git checkout on the installed Debian systemd server. Pause schedules, finish any pending jobs and keep workstations out of PXE during the restart.
+
+```bash
+git pull --ff-only origin main
+sudo bash install.sh --update
+```
+
+This checks the previous binaries, the queue and multicast sessions. It backs up SQLite, configuration and the three replaced files under `/var/backups/mist-*`. It tests a database copy and restarts Mist. A failed startup check triggers a rollback of the binaries. Image storage stays in place. Custom builds require a separate migration.
+
+Reload with Ctrl+F5. Under **PXE menu**, enable **Show Deploy image** and save a separate **PXE password** (10–72 printable US keyboard characters, no spaces). If you previously used a PIN, replace it now. The previous PIN continues working until you change it. Clearing access disables manual imaging. Assign images from the console, not during public registration.
+
+A registered, enabled computer and a captured, enabled image are required for deployment. Select **Deploy image**, enter the staff password and press Ctrl+X. Select the image and confirm the overwrite. Capture and multicast use the same password. The server issues a single-use ticket for the current host, IP and action, valid for 90 seconds. Tasks already authorized by an administrator or schedule retain unattended boot.
+
+**Network safety.** Default HTTP, DHCP and TFTP do not authenticate the boot chain or protect the password in transit. Isolate the PXE network from students, limit access to the console and never reuse account passwords. The password prompt controls manual operations within Mist. It cannot prevent booting other media or impersonation on a hostile network.
+
+## Daily operations
+
+* Registered machines show **Boot from local disk**, **Deploy image** and **Capture image** by default. A new computer also offers quick registration. Restore diagnostics and manual multicast under **PXE menu → Extended menu**. Custom backgrounds override the built-in Mist logo.
+* In the computer list, select machines and click **New group**. Name the group and save. Select the group, check any active filters, choose **Deploy to group** or **Multicast**, then review the target names before confirming. Only enabled computers matching the filter are included. A computer can belong to multiple groups. Deleting a group keeps its computers and jobs.
+* To add space, mount a disk persistently on the Mist server and check the mount with `findmnt -T /mnt/mist-ssd`. In **Disk images → Add storage**, give the location a unique name and specify a dedicated empty directory under `/mnt`, `/srv` or `/media`. Mist checks hard link support, writes a `.mist-volume` marker and saves the location. Choose it on new images. Existing images stay in place. Directories on the same filesystem share space. Mist does not partition, format or mount disks.
+
+## Build a local installation set
+
+Use a Debian 13 amd64 builder with Docker Engine, Git, Go 1.26.12, Node.js 22 and npm. Allow enough space for kernel sources and object files.
+
+```sh
+sudo apt-get update
+sudo apt-get install -y build-essential bc bison flex libelf-dev libssl-dev liblzma-dev binutils-dev cpio zstd jq kmod curl git xz-utils isolinux perl shellcheck udpcast
+(cd web && npm ci && npm run build)
+go mod verify
+go test ./internal/... ./cmd/... ./web
+go vet ./internal/... ./cmd/... ./web
+sh scripts/test-install.sh
+./client/build-all.sh
+mkdir -p dist/lab
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o dist/lab/mist-server-linux-amd64 ./cmd/mist
+cp client/out/tftp/{snponly.efi,ipxe.efi,undionly.kpxe,vmlinuz-mist,initramfs-mist.cpio.zst} dist/lab/
+(cd dist/lab && sha256sum mist-server-linux-amd64 snponly.efi ipxe.efi undionly.kpxe vmlinuz-mist initramfs-mist.cpio.zst >checksums.txt)
+```
+
+Run these commands in Bash. If the builder and lab server differ, copy the full `dist/lab` directory and `scripts/install.sh` via a trusted channel. On a clean lab server run
+
+```sh
+sh scripts/install.sh --check
+sudo env MIST_ASSET_DIR="$PWD/dist/lab" sh scripts/install.sh
+```
+
+Choose `external` to keep school DHCP in charge. The installer configures local TFTP, checks IPv4 ownership, defaults to HTTP port 80 and leaves firewall and switching policy to the operator. Review the [Polish deployment and recovery guide](operations-pl.md) before upgrading an existing system. A generic download of the latest published release can install older code.
+
+## Verification and maintenance
+
+* [Baseline review and implementation order](audit.md)
+* [Network, Cisco, Proxmox and multicast troubleshooting](multicast-igmp.md)
+* [Reproducible lab tests and limitations](validation.md)
+
+CI builds the console and server and checks scripts and OS detection. The release workflow also builds the boot stack, runs QEMU, packages SHA256 sums and creates a draft for version tags. A maintainer must review the results, licenses, matching source archives and physical tests before publication. Local `dev` builds reject automatic upgrades.
+
+## License
+
+Mist remains licensed under the [GNU General Public License v3.0](../../LICENSE). Keep the original copyright notices and the licenses for Go and npm dependencies, Linux, iPXE, Alpine packages, udpcast, Partclone and firmware. Binary redistribution requires checking source and firmware obligations for the exact build.

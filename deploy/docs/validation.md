@@ -22,7 +22,7 @@ W pierwszej próbie równoczesny start dwóch klientów na laboratoryjnym TFTP n
 
 ## Powtarzanie
 
-Po przygotowaniu katalogu `dist/lab` według README uruchom w katalogu repozytorium
+Przygotuj katalog `dist/lab` według [instrukcji kompilacji](operations-en.md#build-a-local-installation-set). Następnie uruchom w katalogu repozytorium
 
 ```sh
 go mod verify
