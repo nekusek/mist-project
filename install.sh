@@ -27,6 +27,8 @@ source_packages() {
     if ! command -v docker >/dev/null; then deps+=(docker.io); fi
     printf '  + %s\n' "${deps[@]}"
     DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=2 install -y "${deps[@]}"
+    command -v depmod >/dev/null || die 'Missing depmod. Check the kmod package before building.' \
+        'Brak depmod. Przed kompilacją sprawdź pakiet kmod.'
     if ! docker info >/dev/null 2>&1; then
         systemctl start docker
         docker info >/dev/null

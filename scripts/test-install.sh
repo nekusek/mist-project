@@ -5,6 +5,15 @@ sh -s -- --check <install.sh
 TMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TMP_DIR"' EXIT
 export MIST_INSTALL_LIBRARY=1
+# Reproduce the minimal PATH inherited by root after su on Debian.
+(
+    PATH=/usr/bin:/bin
+    . ./install.sh
+    case ":$PATH:" in *:/usr/sbin:*) ;; *) exit 1 ;; esac
+    if [ -x /usr/sbin/depmod ] || [ -x /sbin/depmod ]; then
+        command -v depmod >/dev/null
+    fi
+)
 cp install.sh "$TMP_DIR/functions"
 # shellcheck disable=SC1091
 . "$TMP_DIR/functions"

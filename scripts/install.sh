@@ -2,6 +2,8 @@
 set +x
 set -eu
 export LC_ALL=C
+# A non-login su shell on Debian can inherit a PATH without administrative tools.
+export PATH="${PATH:-/usr/bin:/bin}:/usr/local/sbin:/usr/sbin:/sbin"
 detect_arch() {
     case "$(uname -m)" in
         x86_64|amd64) echo "amd64" ;;
