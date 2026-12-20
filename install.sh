@@ -4,9 +4,9 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 MIST_INSTALL_LIBRARY=1 source ./scripts/install.sh
 
-LAB_TAG=lab-042682e
+LAB_TAG=lab-9cd2b17
 LAB_ARCHIVE=mist-$LAB_TAG-amd64.tar.gz
-LAB_SHA256=45096603db8c6595fe09af44e87eb365607a1108f6a4b60b383997bf6af07236
+LAB_SHA256=81ddcdde32460febed973329614f397dde75948a2abe865cdaaa73c0018f1b84
 
 download_lab() {
     step "Downloading Mist $LAB_TAG (39 MiB) and verifying SHA256" "Pobieranie Mist $LAB_TAG (39 MiB) i weryfikacja SHA256"

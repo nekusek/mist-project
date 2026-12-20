@@ -2,7 +2,7 @@
 
 ## Pierwsze uruchomienie
 
-Pakiet amd64 w tej gałęzi jest kompilacją testową `lab-042682e` do laboratorium. Nie wystawiaj interfejsu do Internetu. Przed podłączeniem pracowni wydziel sieć zarządzania, zabezpiecz dostęp do serwera i klienta rozruchowego oraz wykonaj kopie danych testowych. Zlecone zadanie może rozpocząć zapis przy następnym rozruchu PXE, także po WoL.
+Pakiet amd64 w tej gałęzi jest kompilacją testową `lab-9cd2b17` do laboratorium. Nie wystawiaj interfejsu do Internetu. Przed podłączeniem pracowni wydziel sieć zarządzania, zabezpiecz dostęp do serwera i klienta rozruchowego oraz wykonaj kopie danych testowych. Zlecone zadanie może rozpocząć zapis przy następnym rozruchu PXE, także po WoL.
 
 ### Instalacja z GitHuba
 
@@ -22,9 +22,9 @@ Tryb standardowy obejmuje ustawienia sieci, katalog obrazów, konto i DHCP. Tryb
 
 Przy szkolnym DHCP korzystaj z `external`, jeśli serwer DHCP przekazuje także opcje rozruchowe. W trybie `proxy` Mist odpowiada na żądania PXE, a istniejący serwer nadal przydziela adresy. Tryb `dhcp` wymaga odizolowanego VLAN-u bez innego serwera DHCP, wpisania słowa `DHCP` i podania puli. Bramę w tej samej podsieci i serwer DNS można pominąć. Ich adresy nie mogą należeć do puli.
 
-Po zatwierdzeniu planu instalator pobierze zależności systemowe i [gotowy pakiet testowy dla amd64](https://github.com/nekusek/mist-project/releases/tag/lab-042682e) (około 39 MiB). Nie potrzebujesz Dockera ani kompilatora. Przed rozpakowaniem instalator sprawdzi sumę SHA256 z repozytorium, a potem sumy poszczególnych plików. Błąd pobierania lub weryfikacji zatrzyma instalację. Postęp jest widoczny w terminalu i w dzienniku `/var/log/mist-install.*`. Ponowne uruchomienie zachowuje istniejącą konfigurację i nie aktualizuje serwera.
+Po zatwierdzeniu planu instalator pobierze zależności systemowe i [gotowy pakiet testowy dla amd64](https://github.com/nekusek/mist-project/releases/tag/lab-9cd2b17) (około 39 MiB). Nie potrzebujesz Dockera ani kompilatora. Przed rozpakowaniem instalator sprawdzi sumę SHA256 z repozytorium, a potem sumy poszczególnych plików. Błąd pobierania lub weryfikacji zatrzyma instalację. Postęp jest widoczny w terminalu i w dzienniku `/var/log/mist-install.*`. Ponowne uruchomienie zachowuje istniejącą konfigurację i nie aktualizuje serwera.
 
-Pakiet zawiera kod z wersji `042682e`. Aby uwzględnić późniejsze zmiany w kodzie lub własne poprawki, użyj `sudo bash install.sh --source`. Ten tryb instaluje w razie potrzeby Dockera i kompiluje również jądro. Zarezerwuj kilka GB wolnego miejsca i więcej czasu. Docker może zmienić reguły zapory.
+Pakiet zawiera kod z wersji `9cd2b17`. Aby uwzględnić późniejsze zmiany w kodzie lub własne poprawki, użyj `sudo bash install.sh --source`. Ten tryb instaluje w razie potrzeby Dockera i kompiluje również jądro. Zarezerwuj kilka GB wolnego miejsca i więcej czasu. Docker może zmienić reguły zapory.
 
 W trybie bezobsługowym użyj zmiennych opisanych niżej z `sudo env … bash install.sh` bez `MIST_ASSET_DIR`. Możesz dodatkowo ustawić `MIST_LANG=pl`, `MIST_PROFILE=2`, `MIST_JOBS=4`, `MIST_MCAST_BASE_PORT=9000`. Tryb własnego DHCP wymaga `MIST_CONFIRM_DHCP=DHCP`, `MIST_DHCP_START` i `MIST_DHCP_END`. Opcjonalne adresy to `MIST_DHCP_GATEWAY` i `MIST_DHCP_DNS`.
 
@@ -62,7 +62,7 @@ sudo env MIST_ASSET_DIR="$PWD" MIST_NONINTERACTIVE=1 \
 
 Skrypt obsługuje gałęzie pakietowe Debian/Ubuntu, Alpine, Arch i rodziny RHEL/Fedora. Dostępność programu `udp-sender` zależy od repozytoriów dystrybucji. W razie braku zainstaluj sprawdzone udpcast z zaufanego repozytorium. Pakiet lokalny zawiera klienta udp-receiver, a serwer korzysta z narzędzia systemowego. Dla OpenRC użyj `rc-service mist status` oraz `rc-service mist-pxe status`. Nie wyłączaj SELinux. Sprawdź odmowy AVC i kontekst TFTP poleceniami `ausearch -m AVC -ts recent`, `ls -Zd` i `matchpathcon`. Nadaj lokalne reguły dotyczące tylko wybranych ścieżek i portów zgodnie z polityką szkoły. Instalator nie zmienia ACL sieci ani reguł firewalla.
 
-## Aktualizacja z lab-30eb5e7 lub lab-f6b1a61
+## Aktualizacja z lab-042682e, lab-30eb5e7 lub lab-f6b1a61
 
 Wstrzymaj harmonogramy, poczekaj na zakończenie zadań i sesji multicast. Nie uruchamiaj klientów przez PXE w trakcie aktualizacji. W katalogu repozytorium na serwerze Debian amd64 z systemd wykonaj
 
@@ -73,7 +73,7 @@ sudo bash install.sh --update
 
 Skrypt sprawdza poprzednie pliki i kolejkę. Po potwierdzeniu tworzy w `/var/backups/mist-*` kopię bazy, konfiguracji i trzech wymienianych plików. Sprawdza kopię bazy i podmienia serwer, plik rozruchowy BIOS oraz initramfs. Przy nieudanym starcie próbuje przywrócić poprzednie pliki i uruchomić usługę. Obrazy pozostają na miejscu. Własne kompilacje i zmodyfikowane pliki wymagają osobnej migracji.
 
-Odśwież panel przez Ctrl+F5. Otwórz **Menu PXE**, zaznacz **Pokaż „Deploy image”**, wprowadź **Hasło PXE** i kliknij **Zapisz menu PXE**. Wybierz 10–72 znaki dostępne na klawiaturze USA, bez spacji. **Po aktualizacji zmień stary PIN**, ponieważ pozostaje ważny do chwili zmiany. Przekaż osobne hasło wyłącznie upoważnionym pracownikom. Bez hasła ręczne wdrożenia są zablokowane.
+Odśwież panel przez Ctrl+F5. Otwórz **Menu PXE**, zaznacz **Pokaż „Deploy image”**, wprowadź **Hasło PXE** i kliknij **Zapisz menu PXE**. Wybierz 10–72 znaki dostępne na klawiaturze USA, bez spacji. Jeśli nadal używasz starego PIN-u, zmień go na osobne hasło. Aktualizacja zachowuje dotychczasowe hasło. Przekaż osobne hasło wyłącznie upoważnionym pracownikom. Bez hasła ręczne wdrożenia są zablokowane.
 
 Na włączonym w ewidencji, zarejestrowanym komputerze wybierz **Deploy image**, wpisz hasło i zatwierdź przez Ctrl+X. Wybierz dostępny, przechwycony obraz i potwierdź nadpisanie dysku lub partycji. Po sprawdzeniu hasła serwer udziela jednorazowej zgody na 90 sekund dla danego komputera, adresu IP i operacji. Hasło jest też wymagane do ręcznego przechwytywania obrazu i dołączania do multicastu. Obraz przypisujesz w panelu. Rejestracja PXE nie udostępnia listy obrazów.
 
@@ -100,7 +100,24 @@ systemctl restart mist-pxe
 
 W instalacji korzystającej z odrębnego szkolnego dnsmasq przejrzyj wygenerowaną treść i zachowaj własną usługę. Nie uruchamiaj drugiej instancji na zajętym porcie. Zmiana URL w panelu nie aktualizuje sprzętu, dzierżaw ani konfiguracji zewnętrznego DHCP.
 
+## Krótkie menu PXE i wdrażanie grupowe
+
+Zarejestrowany komputer bez zleconego zadania domyślnie pokazuje **Boot from local disk**, **Deploy image** i **Capture image**. Nowy komputer ma też opcję szybkiej rejestracji. Hasło wpisujesz po wybraniu operacji. Po upływie czasu oczekiwania komputer uruchamia się z dysku. Aby przywrócić diagnostykę i ręczne dołączenie do sesji multicast, zaznacz **Menu PXE → Menu rozszerzone** i zapisz ustawienia. Własne tło PNG zastępuje domyślne tło z logo Mist.
+
+1. W zakładce **Komputery** zaznacz komputery, kliknij **Nowa grupa**, podaj nazwę i wybierz **Zapisz grupę**. Komputer może należeć do kilku grup. Usunięcie grupy pozostawia komputery i ich zadania.
+2. Wybierz grupę na liście. Sprawdź filtr wyszukiwania. Przyciski **Wdróż na grupie** i **Multicast** obejmują tylko aktywne komputery pasujące do filtra. Dla pojedynczego komputera kliknij **Wdróż** w jego wierszu.
+3. Wybierz obraz, sprawdź nazwy komputerów i ustawienie wybudzania. Potwierdź nadpisanie dopiero po sprawdzeniu listy. Do przechwytywania wybierz jeden komputer źródłowy.
+
 ## Obrazy i magazyny
+
+**Dołączenie nowego dysku lub katalogu w panelu**
+
+1. Zamontuj dysk na stałe na serwerze Mist. Sprawdź urządzenie i punkt montowania poleceniem `findmnt -T /mnt/mist-ssd`, podstawiając własną ścieżkę. Upewnij się, że wynik wskazuje właściwy dysk. Sam katalog na dotychczasowym dysku współdzieli z nim wolne miejsce.
+2. W **Obrazy dysków → Dodaj magazyn** podaj unikalną nazwę, np. `ssd-2`, i istniejący pusty katalog pod `/mnt`, `/srv` lub `/media`. Nie używaj dowiązań symbolicznych. Mist dopuszcza systemowy katalog `lost+found`.
+3. Kliknij **Podłącz magazyn**. Mist sprawdzi możliwość zapisu i tworzenia twardych dowiązań, zapisze znacznik `.mist-volume` i zaktualizuje konfigurację. W **Nowy obraz** wybierz nową lokalizację. Restart nie jest potrzebny. Panel nie formatuje ani nie montuje dysków i nie przenosi istniejących obrazów.
+
+**Zasady przechowywania i konfiguracja ręczna**
+
 
 * Do klonowania wymagany jest dokładnie jeden zapisywalny lokalny dysk stały, bez zamontowanych systemów plików. Odłącz pozostałe nośniki danych na czas próby. Przed wyborem obrazu porównaj model, rozmiar i MAC z inwentaryzacją. Sprawdź dodatkowo szyfrowanie, stan hibernacji i klucze odzyskiwania Windows.
 * Capture używa formatu Mist. Zapisuje tablicę sfdisk, metadane, strumienie Zstd i SHA256 do osobnego katalogu `.mist-<id obrazu>-<id zadania>`. Po weryfikacji baza wskazuje nową generację. Nie usuwaj ukrytych katalogów. Przenoś je wraz z bazą. Niepełne generacje pozostają do ręcznej inspekcji. Do sprawdzenia powiązań wykorzystaj `SELECT id,slug,volume,json_extract(manifest_json,'$.generation') FROM images` na kopii bazy.
