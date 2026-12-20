@@ -7,13 +7,14 @@ import type { DiskImage, DiskUsage, NotifyFn } from "../types";
 import { formatBytes } from "../utils/format";
 
 interface Props {
+  create?: boolean;
   images: DiskImage[];
   onRefresh: () => void;
   onNotify: NotifyFn;
 }
 
-export function Images({ images, onRefresh, onNotify }: Props) {
-  const [modalOpen, setModalOpen] = useState(false);
+export function Images({ create, images, onRefresh, onNotify }: Props) {
+  const [modalOpen, setModalOpen] = useState(!!create);
   const [editing, setEditing] = useState<DiskImage | null>(null);
   const [expandedID, setExpandedID] = useState<number | null>(null);
   const [confirmImg, setConfirmImg] = useState<DiskImage | null>(null);
@@ -98,8 +99,8 @@ export function Images({ images, onRefresh, onNotify }: Props) {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-xl font-bold tracking-tight">Disk Images</h2>
-          <p className="text-xs text-slate-500">Partclone + ZSTD compressed images with protection locks, compression tuning, and partition manifests.</p>
+          <h2 className="text-xl font-bold tracking-tight">Image Management</h2>
+          <p className="text-xs text-slate-500">Create an image definition, then capture a disk from Hosts.</p>
         </div>
         <button
           onClick={openCreate}
@@ -237,7 +238,7 @@ export function Images({ images, onRefresh, onNotify }: Props) {
         <form onSubmit={saveImage} className="space-y-3">
           <div>
             <label className="block text-xs font-medium mb-1">Image Name</label>
-            <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Windows 11 Pro Lab 101" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+            <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Windows 11 Pro" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>

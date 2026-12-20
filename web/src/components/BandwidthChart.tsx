@@ -17,10 +17,10 @@ export function BandwidthChart({points,currentBps}:{points:BandwidthPoint[];curr
       <span className="text-xs text-slate-500">Peak {peak?formatSpeed(peak):"0 B/s"}</span>
     </div>
     <svg viewBox="0 0 600 130" preserveAspectRatio="none" className="w-full h-32" role="img" aria-label="Transfer rate over the last minute">
-      <defs><linearGradient id={id} x2="0" y2="1"><stop stopColor="#0dafa2" stopOpacity=".26"/><stop offset="100%" stopColor="#0dafa2" stopOpacity=".02"/></linearGradient></defs>
-      {[5,35,65,95,125].map(y=><path key={y} d={`M0 ${y}H600`} stroke="currentColor" opacity=".14" strokeDasharray="3 4"/>)}
+      <defs><linearGradient id={id} x2="0" y2="1"><stop stopColor="#2486cd" stopOpacity=".26"/><stop offset="100%" stopColor="#2486cd" stopOpacity=".02"/></linearGradient></defs>
+      {[5,35,65,95,125].map(y=><path key={y} d={`M0 ${y}H600`} stroke="currentColor" opacity=".14" strokeDasharray="2 2"/>)}
       <path d={`${line} L600 125 L${coords[0][0]} 125 Z`} fill={`url(#${id})`}/>
-      <path d={line} fill="none" stroke="#0aa89a" strokeWidth="2" vectorEffect="non-scaling-stroke"/>
+      <path d={line} fill="none" stroke="#126ba9" strokeWidth="2" vectorEffect="non-scaling-stroke"/>
     </svg>
     <div className="flex justify-between text-[11px] text-slate-500"><span>−60s</span><span>−45s</span><span>−30s</span><span>−15s</span><span>Now</span></div>
   </div>

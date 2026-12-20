@@ -138,3 +138,39 @@ func TestMigrationFromV2(t *testing.T) {
 		t.Fatal(h, e)
 	}
 }
+
+func TestCheckLabUpdate(t *testing.T) {
+	dir := t.TempDir()
+	path, backup := filepath.Join(dir, "live.db"), filepath.Join(dir, "copy.db")
+	if CheckLabUpdate(path, "") == nil {
+		t.Fatal("missing database accepted")
+	}
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err = s.LockUpdate("busy"); err != nil {
+		t.Fatal(err)
+	}
+	if CheckLabUpdate(path, "") == nil {
+		t.Fatal("concurrent update allowed")
+	}
+	if err = s.FinishUpdate("busy"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.CreateHost(&models.Host{Name: "test", PrimaryMAC: "02:00:00:00:00:12", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err = CheckLabUpdate(path, backup); err != nil {
+		t.Fatal(err)
+	}
+	copied, err := Open(backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer copied.Close()
+	if _, err = copied.FindHostByMAC("02:00:00:00:00:12"); err != nil {
+		t.Fatal(err)
+	}
+}

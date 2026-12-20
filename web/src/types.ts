@@ -12,17 +12,6 @@ export interface AuthState {
   version: string;
 }
 
-export interface Room {
-  id: number;
-  name: string;
-  description: string;
-  subnet_cidr: string;
-  broadcast_ip: string;
-  default_image_id: number | null;
-  host_count?: number;
-  created_at: string;
-}
-
 export interface HostNIC {
   id: number;
   host_id: number;
@@ -173,7 +162,7 @@ export interface ScheduledTask {
   id: number;
   name: string;
   action: "wol" | "deploy" | "multicast_deploy";
-  target_type: "room" | "host";
+  target_type: "room" | "host" | "all";
   target_id: number;
   target_name?: string;
   image_id: number | null;

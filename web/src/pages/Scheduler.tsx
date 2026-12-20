@@ -3,23 +3,22 @@ import { CalendarClock, Plus, Trash2 } from "lucide-react";
 import { api } from "../api/client";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { Modal } from "../components/Modal";
-import type { DiskImage, Host, NotifyFn, Room, ScheduledTask } from "../types";
+import type { DiskImage, Host, NotifyFn, ScheduledTask } from "../types";
 
 interface Props {
   schedules: ScheduledTask[];
-  rooms: Room[];
   hosts: Host[];
   images: DiskImage[];
   onRefresh: () => void;
   onNotify: NotifyFn;
 }
 
-export function Scheduler({ schedules, rooms, hosts, images, onRefresh, onNotify }: Props) {
+export function Scheduler({ schedules, hosts, images, onRefresh, onNotify }: Props) {
   const [modalOpen, setModalOpen] = useState(false);
   const [confirmSched, setConfirmSched] = useState<ScheduledTask | null>(null);
   const [name, setName] = useState("");
-  const [action, setAction] = useState<"wol" | "deploy" | "multicast_deploy">("multicast_deploy");
-  const [targetType, setTargetType] = useState<"room" | "host">("room");
+  const [action, setAction] = useState<"wol" | "deploy" | "multicast_deploy">("wol");
+  const [targetType, setTargetType] = useState<"all" | "host">("host");
   const [targetID, setTargetID] = useState("");
   const [imageID, setImageID] = useState("");
   const [scheduleType, setScheduleType] = useState<"once" | "recurring">("recurring");
@@ -29,8 +28,9 @@ export function Scheduler({ schedules, rooms, hosts, images, onRefresh, onNotify
 
   const openModal = () => {
     setName("");
-    setTargetID(rooms[0] ? String(rooms[0].id) : "");
-    setImageID(images[0] ? String(images[0].id) : "");
+    setTargetID("");
+    setTargetType("host");setAction("wol");
+    setImageID("");
     setModalOpen(true);
   };
 
@@ -41,7 +41,7 @@ export function Scheduler({ schedules, rooms, hosts, images, onRefresh, onNotify
         name,
         action,
         target_type: targetType,
-        target_id: Number(targetID),
+        target_id: targetType==="all"?0:Number(targetID),
         image_id: action === "wol" ? null : imageID ? Number(imageID) : null,
         schedule_type: scheduleType,
         run_at: scheduleType === "once" && runAt ? new Date(runAt).toISOString() : null,
@@ -61,7 +61,7 @@ export function Scheduler({ schedules, rooms, hosts, images, onRefresh, onNotify
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-xl font-bold tracking-tight">Task & Power Scheduler</h2>
-          <p className="text-xs text-slate-500">Automate recurring Wake-on-LAN, Unicast, or Friday-night lab Multicast re-imaging.</p>
+          <p className="text-xs text-slate-500">Automate recurring Wake-on-LAN, Unicast, or multicast deployment.</p>
         </div>
         <button
           onClick={openModal}
@@ -93,7 +93,7 @@ export function Scheduler({ schedules, rooms, hosts, images, onRefresh, onNotify
                   {s.name}
                 </td>
                 <td className="px-4 py-3 text-xs font-mono uppercase">{s.action}</td>
-                <td className="px-4 py-3 text-xs">{s.target_type}: {s.target_name || s.target_id}</td>
+                <td className="px-4 py-3 text-xs">{s.target_type==="all"?"All enabled hosts":(s.target_type==="room"?"Legacy group · ":"")+(s.target_name || s.target_id)}</td>
                 <td className="px-4 py-3 text-xs">{s.image_name || "—"}</td>
                 <td className="px-4 py-3 text-xs font-mono">
                   {s.schedule_type === "recurring" ? s.cron_expr : s.run_at ? new Date(s.run_at).toLocaleString() : "—"}
@@ -136,12 +136,12 @@ export function Scheduler({ schedules, rooms, hosts, images, onRefresh, onNotify
         <form onSubmit={create} className="space-y-3">
           <div>
             <label className="block text-xs font-medium mb-1">Task Name</label>
-            <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Weekly Lab 101 Reset" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+            <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Weekly reset" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium mb-1">Action</label>
-              <select value={action} onChange={(e) => setAction(e.target.value as typeof action)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
+              <select value={action} onChange={(e) => {setAction(e.target.value as typeof action);if(e.target.value==="multicast_deploy")setTargetType("all")}} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
                 <option value="multicast_deploy">Multicast Deploy</option>
                 <option value="deploy">Unicast Deploy</option>
                 <option value="wol">Wake-on-LAN Only</option>
@@ -150,33 +150,32 @@ export function Scheduler({ schedules, rooms, hosts, images, onRefresh, onNotify
             <div>
               <label className="block text-xs font-medium mb-1">Target Type</label>
               <select
-                value={targetType}
+                value={targetType} disabled={action==="multicast_deploy"}
                 onChange={(e) => {
-                  const val = e.target.value as "room" | "host";
+                  const val = e.target.value as "all" | "host";
                   setTargetType(val);
-                  setTargetID(val === "room" ? String(rooms[0]?.id ?? "") : String(hosts[0]?.id ?? ""));
+                  setTargetID("");
                 }}
                 className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
               >
-                <option value="room">Room / Lab</option>
+                <option value="all">All enabled hosts</option>
                 <option value="host">Single Host</option>
               </select>
             </div>
           </div>
-          <div>
-            <label className="block text-xs font-medium mb-1">Target</label>
-            <select required value={targetID} onChange={(e) => setTargetID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
-              {targetType === "room"
-                ? rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)
-                : hosts.map((h) => <option key={h.id} value={h.id}>{h.name}</option>)}
+          {targetType==="host" ? <label className="block">Host
+            <select className="field" required value={targetID} onChange={e=>setTargetID(e.target.value)}>
+              <option value="">Select a host</option>
+              {hosts.filter(h=>h.enabled).map(h=><option key={h.id} value={h.id}>{h.name}</option>)}
             </select>
-          </div>
+          </label> : <p>Includes all enabled hosts at run time, including those registered later. Currently {hosts.filter(h=>h.enabled).length}.</p>}
+          {action!=="wol" && <label key={targetType+action} className="flex gap-2"><input required type="checkbox"/>I understand this will overwrite data on {targetType==="all"?"all enabled hosts":"the selected host"}.</label>}
           {action !== "wol" && (
             <div>
               <label className="block text-xs font-medium mb-1">Image</label>
-              <select value={imageID} onChange={(e) => setImageID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
-                <option value="">Use Room Default</option>
-                {images.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
+              <select required value={imageID} onChange={(e) => setImageID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
+                <option value="">Select a captured image</option>
+                {images.filter(i=>i.is_enabled && i.captured_at).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
               </select>
             </div>
           )}

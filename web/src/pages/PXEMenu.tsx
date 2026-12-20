@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import { Code2, Image as ImageIcon, MonitorPlay, Save, Trash2, Upload } from "lucide-react";
 import { api } from "../api/client";
-import type { NotifyFn, PXESettings } from "../types";
+import type { NotifyFn, PXESettings, DiskImage, MulticastSession } from "../types";
 
 interface Props {
   onNotify: NotifyFn;
+  images: DiskImage[];
+  multicasts: MulticastSession[];
 }
 
-export function PXEMenu({ onNotify }: Props) {
+export function PXEMenu({ onNotify, images, multicasts }: Props) {
   const [pxe, setPXE] = useState<PXESettings>({
     menu_title: "Mist Project Boot Console",
     timeout_sec: 8,
@@ -21,7 +23,9 @@ export function PXEMenu({ onNotify }: Props) {
     show_diag: true,
     use_background: true,
   });
-  const labels:Record<string,string>={local:"Boot from local disk",quickreg:"Quick host registration",fullreg:"Full host registration",inventory:"Update hardware inventory",menu_deploy:"Quick image deploy",menu_capture:"Capture disk image",menu_multicast:"Join multicast session",diag:"Hardware diagnostics",netinfo:"Network diagnostics",disk:"Disk information",shell:"Troubleshooting shell",reboot:"Reboot",poweroff:"Power off"};
+  const labels:Record<string,string>={local:"Boot from local disk",menu_deploy:"Deploy image",quickreg:"Quick host registration",fullreg:"Full host registration",inventory:"Update hardware inventory",menu_capture:"Capture disk image",menu_multicast:"Join multicast session",diag:"Hardware diagnostics",netinfo:"Network diagnostics",disk:"Disk information",shell:"Troubleshooting shell",reboot:"Reboot",poweroff:"Power off"};
+  const captured=images.filter(i=>i.is_enabled&&i.captured_at).length;
+  const deployHint=!pxe.show_quick_image?"Hidden in the boot menu.":!pxe.deploy_pin?"Set a PIN below to allow deployment.":!captured?"Capture and enable an image first.":`${captured} available. Registered hosts must enter the PIN.`;
   const order=pxe.order?pxe.order.split(","):Object.keys(labels);
   const move=(i:number,offset:number)=>{
     const next=[...order];[next[i],next[i+offset]]=[next[i+offset],next[i]];setPXE({...pxe,order:next.join(",")})
@@ -70,8 +74,8 @@ export function PXEMenu({ onNotify }: Props) {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-bold tracking-tight">PXE Boot Menu Studio</h2>
-        <p className="text-xs text-slate-500">Customize the iPXE workstation boot menu, PIN security, kernel parameters, visual splash screen, and live `#!ipxe` preview.</p>
+        <h2 className="text-xl font-bold tracking-tight">PXE Menu</h2>
+        <p className="text-xs text-slate-500">Change boot options here. Use the arrows in the preview to reorder items.</p>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
@@ -125,11 +129,11 @@ export function PXEMenu({ onNotify }: Props) {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium mb-1">Quick tasks PIN · 6+ characters</label>
+              <label className="block text-xs font-medium mb-1">Deployment PIN (6–72 bytes)</label>
               <input
                 value={pxe.deploy_pin}
                 onChange={(e) => setPXE({ ...pxe, deploy_pin: e.target.value })}
-                type="password" autoComplete="new-password" placeholder="Blank disables quick tasks"
+                type="password" autoComplete="new-password" placeholder="Enter a PIN"
                 className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
               />
             </div>
@@ -144,6 +148,7 @@ export function PXEMenu({ onNotify }: Props) {
             </div>
           </div>
 
+          <p className="deploy-hint"><b>Deploy image</b> {deployHint}</p>
           <div className="grid grid-cols-2 gap-2 text-xs pt-1">
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={pxe.use_background} onChange={(e) => setPXE({ ...pxe, use_background: e.target.checked })} />
@@ -151,7 +156,7 @@ export function PXEMenu({ onNotify }: Props) {
             </label>
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={pxe.show_quick_image} onChange={(e) => setPXE({ ...pxe, show_quick_image: e.target.checked })} />
-              Show Quick Image Deploy
+              Show Deploy image
             </label>
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={pxe.show_capture} onChange={(e) => setPXE({ ...pxe, show_capture: e.target.checked })} />
@@ -202,18 +207,18 @@ export function PXEMenu({ onNotify }: Props) {
         <div className="space-y-4">
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
             <div className="flex items-center gap-2 text-sm font-semibold">
-              <MonitorPlay className="w-4 h-4 text-sky-500" /> Boot Console Visual Preview
+              <MonitorPlay className="w-4 h-4 text-sky-500" /> Boot menu preview
             </div>
             <div
-              className="relative rounded-xl overflow-hidden border border-slate-800 aspect-[4/3] bg-slate-950 p-6 font-mono text-xs text-slate-200 flex flex-col justify-between bg-cover bg-center"
+              className="relative rounded-xl overflow-hidden border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-slate-200 flex flex-col justify-between bg-cover bg-center"
               style={pxe.use_background ? { backgroundImage: `url('/api/v1/ipxe/bg.png?v=${bgVersion}')` } : undefined}
             >
               <div className="space-y-1.5 bg-slate-950/75 p-4 rounded-lg border border-indigo-500/30 backdrop-blur-xs">
                 <div className="text-center font-bold text-sky-400 text-sm mb-2">{pxe.menu_title}</div>
                 {order.map((id,i)=>{
-                  const visible=({menu_deploy:pxe.show_quick_image&&!!pxe.deploy_pin,menu_capture:pxe.show_capture&&!!pxe.deploy_pin,menu_multicast:pxe.show_multicast&&!!pxe.deploy_pin,diag:pxe.show_diag} as Record<string,boolean>)[id]??true;
+                  const visible=({menu_deploy:pxe.show_quick_image,menu_capture:pxe.show_capture&&!!pxe.deploy_pin&&images.some(i=>i.is_enabled&&!i.is_protected),menu_multicast:pxe.show_multicast&&!!pxe.deploy_pin&&multicasts.some(s=>s.status==="waiting"&&!s.current_partition),diag:pxe.show_diag} as Record<string,boolean>)[id]??true;
                   return <div key={id} className={`px-2 py-0.5 flex gap-2 rounded ${id===pxe.default_item?"bg-indigo-600":""} ${visible?"":"opacity-50"}`}>
-                  <span className="mr-auto">{labels[id]}{visible?"":" · hidden"}</span>
+                  <span className="mr-auto">{labels[id]}{visible?(id.startsWith("menu_")&&pxe.deploy_pin?" [PIN]":""):" · hidden"}</span>
                   <button type="button" disabled={!i} aria-label={"Move up "+labels[id]} onClick={()=>move(i,-1)}>↑</button>
                   <button type="button" disabled={i===order.length-1} aria-label={"Move down "+labels[id]} onClick={()=>move(i,1)}>↓</button>
                   </div>
@@ -227,7 +232,7 @@ export function PXEMenu({ onNotify }: Props) {
 
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2">
             <div className="flex items-center gap-2 text-sm font-semibold">
-              <Code2 className="w-4 h-4 text-emerald-500" /> Generated `#!ipxe` Script
+              <Code2 className="w-4 h-4 text-emerald-500" /> Saved iPXE script
             </div>
             <pre className="rounded-xl bg-slate-950 text-emerald-300 p-3 text-[11px] font-mono overflow-x-auto max-h-56">
               {preview}

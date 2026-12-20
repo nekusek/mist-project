@@ -123,14 +123,18 @@ func (s *Server) handleIPXEQuickTask(w http.ResponseWriter, r *http.Request, tas
 		http.Error(w, "image not found", http.StatusNotFound)
 		return
 	}
+	if !img.IsEnabled || (taskType == "deploy" && img.CapturedAt == nil) {
+		http.Error(w, "image not available", http.StatusConflict)
+		return
+	}
 	if taskType == "capture" && img.IsProtected {
 		http.Error(w, "image is protected", http.StatusForbidden)
 		return
 	}
 
 	host, err := s.store.FindHostByMAC(mac)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	if err != nil || !host.Enabled {
+		http.Error(w, "registered and enabled host required", http.StatusForbidden)
 		return
 	}
 

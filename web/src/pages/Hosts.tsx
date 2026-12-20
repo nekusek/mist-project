@@ -1,15 +1,16 @@
 import { useEffect, useState } from "react";
-import { Download, FileDown, FileUp, FolderInput, Network, Pencil, Plus, Power, ShieldCheck, Terminal, Trash2, Upload, X } from "lucide-react";
+import { Download, FileDown, FileUp, Network, Pencil, Plus, Power, ShieldCheck, Terminal, Trash2, Upload, X } from "lucide-react";
 import { api } from "../api/client";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { Modal } from "../components/Modal";
-import type { NetInterfaceInfo, MulticastDefaults, DiskImage, Host, NotifyFn, Room, Snapin, Task } from "../types";
+import type { NetInterfaceInfo, MulticastDefaults, DiskImage, Host, NotifyFn, Snapin, Task } from "../types";
 import { formatBytes, statusColor } from "../utils/format";
 
+export type HostAction = "new" | "import" | "deploy" | "capture" | "multicast";
 interface Props {
+  intent?: HostAction;
   interfaces:NetInterfaceInfo[];defaults:MulticastDefaults|null;
   hosts: Host[];
-  rooms: Room[];
   images: DiskImage[];
   snapins: Snapin[];
   tasks: Task[];
@@ -17,14 +18,13 @@ interface Props {
   onNotify: NotifyFn;
 }
 
-export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks, onRefresh, onNotify }: Props) {
+export function Hosts({ interfaces,defaults,hosts, intent, images, snapins, tasks, onRefresh, onNotify }: Props) {
   const [multi,setMulti]=useState(false);
   const [sort,setSort]=useState("name");
   const [page,setPage]=useState(0);
-  const [filterRoom, setFilterRoom] = useState<string>("");
   const [search, setSearch] = useState("");
   const [selectedIDs, setSelectedIDs] = useState<number[]>([]);
-  const [modalOpen, setModalOpen] = useState(false);
+  const [modalOpen, setModalOpen] = useState(intent==="new");
   const [editing, setEditing] = useState<Host | null>(null);
   const [inspecting, setInspecting] = useState<Host | null>(null);
   const [inspectTab, setInspectTab] = useState<"hw" | "nics" | "snapins" | "domain">("hw");
@@ -32,7 +32,6 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
 
   const [name, setName] = useState("");
   const [primaryMAC, setPrimaryMAC] = useState("");
-  const [roomID, setRoomID] = useState<string>("");
   const [imageID, setImageID] = useState<string>("");
   const [bootMode, setBootMode] = useState("uefi");
   const [assetTag, setAssetTag] = useState("");
@@ -47,14 +46,12 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
   const [taskImageID, setTaskImageID] = useState("");
   const [taskWake, setTaskWake] = useState(true);
 
-  const [batchModal, setBatchModal] = useState<"deploy" | "move_room" | null>(null);
+  const [batchModal, setBatchModal] = useState(false);
   const [batchImageID, setBatchImageID] = useState("");
-  const [batchRoomID, setBatchRoomID] = useState("");
   const [batchWake, setBatchWake] = useState(true);
 
-  const [csvModal, setCsvModal] = useState(false);
-  const [csvText, setCsvText] = useState("name,mac,room\n");
-  const [csvRoomID, setCsvRoomID] = useState("");
+  const [csvModal, setCsvModal] = useState(intent==="import");
+  const [csvText, setCsvText] = useState("name,mac\n");
 
   const [confirmState, setConfirmState] = useState<{ title: string; message: string; onConfirm: () => Promise<void> } | null>(null);
 
@@ -64,7 +61,6 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
   }, [inspecting]);
 
   const filtered = hosts.filter((h) => {
-    if (filterRoom && String(h.room_id ?? "") !== filterRoom) return false;
     const q = search.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -76,10 +72,10 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
     );
   });
 
-  filtered.sort((a,b)=>sort==="seen"?(b.last_seen_at??"").localeCompare(a.last_seen_at??""):sort==="room"?(a.room_name??"").localeCompare(b.room_name??""):a.name.localeCompare(b.name,undefined,{numeric:true}));
+  filtered.sort((a,b)=>sort==="seen"?(b.last_seen_at??"").localeCompare(a.last_seen_at??""):a.name.localeCompare(b.name,undefined,{numeric:true}));
   const pages=Math.max(1,Math.ceil(filtered.length/25));
   const index=Math.min(page,pages-1);
-  useEffect(()=>{setPage(0);setSelectedIDs([])},[search,filterRoom]);
+  useEffect(()=>{setPage(0);setSelectedIDs([])},[search]);
   const allSelected = filtered.length > 0 && filtered.every((h) => selectedIDs.includes(h.id));
   const toggleSelectAll = () => {
     if (allSelected) {
@@ -96,7 +92,6 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
     setEditing(null);
     setName("");
     setPrimaryMAC("");
-    setRoomID("");
     setImageID("");
     setBootMode("uefi");
     setAssetTag("");
@@ -113,7 +108,6 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
     setEditing(h);
     setName(h.name);
     setPrimaryMAC(h.primary_mac);
-    setRoomID(h.room_id ? String(h.room_id) : "");
     setImageID(h.image_id ? String(h.image_id) : "");
     setBootMode(h.boot_mode || "uefi");
     setAssetTag(h.asset_tag || "");
@@ -132,7 +126,7 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
       const payload: Partial<Host> = {
         name,
         primary_mac: primaryMAC,
-        room_id: roomID ? Number(roomID) : null,
+        room_id: editing?.room_id ?? null,
         image_id: imageID ? Number(imageID) : null,
         boot_mode: bootMode,
         arch: "x86_64",
@@ -159,9 +153,12 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
     }
   };
 
+  const deployable = images.filter(i=>i.is_enabled && i.captured_at);
+  const writable = images.filter(i=>i.is_enabled && !i.is_protected);
+  const [picker, setPicker] = useState(intent==="deploy" || intent==="capture" || intent==="multicast" ? intent : null);
   const openTask = (host: Host, mode: "deploy" | "capture") => {
-    const room = rooms.find((r) => r.id === host.room_id);
-    const defaultImg = host.image_id ?? room?.default_image_id ?? images[0]?.id ?? 0;
+    const options=mode==="deploy"?deployable:writable;
+    const defaultImg=options.find(i=>i.id===host.image_id)?.id;
     setTaskImageID(defaultImg ? String(defaultImg) : "");
     setTaskWake(true);
     setTaskModal({ host, mode });
@@ -188,7 +185,7 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
   const importCSV = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const res = await api.importHostsCSV(csvText, csvRoomID ? Number(csvRoomID) : null);
+      const res = await api.importHostsCSV(csvText);
       onNotify(`Imported ${res.imported} hosts`);
       setCsvModal(false);
       onRefresh();
@@ -201,8 +198,8 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between"><h1 className="text-xl font-semibold">Workstations · {filtered.length}</h1>
-      <select aria-label="Sort workstations" value={sort} onChange={e=>setSort(e.target.value)} className="text-xs bg-transparent"><option value="name">Name</option><option value="room">Room</option><option value="seen">Recently seen</option></select></div>
+      <div className="flex items-center justify-between"><h1 className="text-xl font-semibold">Host Management <small>({filtered.length})</small></h1>
+      <select aria-label="Sort workstations" value={sort} onChange={e=>setSort(e.target.value)} className="text-xs bg-transparent"><option value="name">Name</option><option value="seen">Recently seen</option></select></div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <input
@@ -211,16 +208,6 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
             placeholder="Search host, MAC, IP, asset tag..."
             className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm w-64"
           />
-          <select
-            value={filterRoom}
-            onChange={(e) => setFilterRoom(e.target.value)}
-            className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm"
-          >
-            <option value="">All Rooms</option>
-            {rooms.map((r) => (
-              <option key={r.id} value={r.id}>{r.name}</option>
-            ))}
-          </select>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -267,24 +254,15 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
             <button
               disabled={images.length === 0}
               onClick={() => {
-                setBatchImageID(images[0] ? String(images[0].id) : "");
+                setBatchImageID("");
                 setBatchWake(true);
-                setBatchModal("deploy");
+                setBatchModal(true);
               }}
               className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 text-white px-3 py-1.5 font-medium disabled:opacity-40 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" /> Deploy Selected
             </button>
             <button className="px-3 py-1.5 bg-teal-700 text-white rounded-lg" onClick={()=>setMulti(true)}>Multicast</button>
-            <button
-              onClick={() => {
-                setBatchRoomID(rooms[0] ? String(rooms[0].id) : "");
-                setBatchModal("move_room");
-              }}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-medium cursor-pointer"
-            >
-              <FolderInput className="w-3.5 h-3.5" /> Move to Room
-            </button>
             <button
               onClick={() =>
                 setConfirmState({
@@ -311,11 +289,11 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
           <thead className="border-b border-slate-200 dark:border-slate-800 text-[11px] uppercase tracking-wider text-slate-500">
             <tr>
               <th className="px-4 py-3 w-8">
-                <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} />
+                <input aria-label="Select all matching hosts" type="checkbox" checked={allSelected} onChange={toggleSelectAll} />
               </th>
               <th className="px-4 py-3">Workstation</th>
-              <th className="px-4 py-3">Lab / Room</th>
-              <th className="px-4 py-3">NICs (Dual-NIC)</th>
+              <th className="px-4 py-3">Assigned image</th>
+              <th className="px-4 py-3">Network</th>
               <th className="px-4 py-3">Hardware & Disk</th>
               <th className="px-4 py-3">AD / Tag</th>
               <th className="px-4 py-3 text-right">Actions</th>
@@ -329,7 +307,7 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
                 className="hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
               >
                 <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                  <input type="checkbox" checked={selectedIDs.includes(h.id)} onChange={() => toggleSelectOne(h.id)} />
+                  <input aria-label={`Select ${h.name}`} type="checkbox" checked={selectedIDs.includes(h.id)} onChange={() => toggleSelectOne(h.id)} />
                 </td>
                 <td className="px-4 py-3">
                   <div className="font-semibold flex items-center gap-2">
@@ -342,7 +320,7 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
                   <div className="text-xs font-mono text-slate-500 mt-0.5">{h.primary_mac} • {h.ip_address || "no IP"}</div>
                 </td>
                 <td className="px-4 py-3 text-xs">
-                  {h.room_name || <span className="text-slate-400">Unassigned</span>}
+                  {images.find(i=>i.id===h.image_id)?.name || <span className="text-slate-400">Unassigned</span>}
                 </td>
                 <td className="px-4 py-3">
                   <div className="flex flex-wrap gap-1">
@@ -387,19 +365,19 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
                     </button>
                     <button
                       title="Deploy Image (Unicast)"
-                      disabled={images.length === 0}
+                      disabled={!h.enabled || !deployable.length}
                       onClick={() => openTask(h, "deploy")}
-                      className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-indigo-500 disabled:opacity-40 cursor-pointer"
+                      className="host-action text-indigo-500 disabled:opacity-40 cursor-pointer"
                     >
-                      <Download className="w-4 h-4" />
+                      <Download className="w-4 h-4" /> Deploy
                     </button>
                     <button
                       title="Capture Image"
-                      disabled={images.length === 0}
+                      disabled={!h.enabled || !writable.length}
                       onClick={() => openTask(h, "capture")}
-                      className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-amber-500 disabled:opacity-40 cursor-pointer"
+                      className="host-action text-amber-600 disabled:opacity-40 cursor-pointer"
                     >
-                      <Upload className="w-4 h-4" />
+                      <Upload className="w-4 h-4" /> Capture
                     </button>
                     <button
                       onClick={() => openEdit(h)}
@@ -440,6 +418,32 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
       </div>
 
       {pages>1&&<div className="flex gap-4 justify-end"><button className="disabled:opacity-40" disabled={!index} onClick={()=>setPage(index-1)}>Previous</button>{index+1} / {pages}<button className="disabled:opacity-40" disabled={index>=pages-1} onClick={()=>setPage(index+1)}>Next</button></div>}
+      <Modal title={picker==="deploy"?"Deploy image":picker==="capture"?"Capture image":"Start multicast"} open={!!picker} onClose={()=>setPicker(null)}>
+        {!(picker==="capture"?writable:deployable).length ?
+          <p>{picker==="capture"?"Create an enabled, unprotected image in Images first.":"Capture and enable an image in Images first."}</p> :
+          !hosts.some(h=>h.enabled)? <p>Register a host using PXE or choose Add host first.</p> :
+          <form className="space-y-3" onSubmit={e=>{
+            e.preventDefault();
+            const ids=new FormData(e.currentTarget).getAll("host").map(Number);
+            const targets=hosts.filter(h=>h.enabled && ids.includes(h.id));
+            if(!targets.length || !picker){onNotify("Select a host first","error");return;}
+            setPicker(null);
+            if(picker==="multicast" || targets.length>1){
+              setSelectedIDs(targets.map(h=>h.id));
+              if(picker==="multicast") setMulti(true);
+              else {setBatchImageID("");setBatchModal(true)}
+            }else openTask(targets[0],picker);
+          }}>
+            <p>{picker==="capture"?"Choose the source computer.":"Choose destination computers."}</p>
+            {picker!=="capture" && <button className="text-indigo-600 underline" type="button" onClick={e=>e.currentTarget.form?.querySelectorAll<HTMLInputElement>('input[name="host"]').forEach(el=>el.checked=true)}>Select all enabled hosts</button>}
+            <div className="max-h-64 overflow-auto">
+              {hosts.filter(h=>h.enabled).map(h=><label key={h.id} className="flex items-center gap-2 py-2 border-b border-slate-200">
+                <input type={picker==="capture"?"radio":"checkbox"} name="host" value={h.id} required={picker==="capture"}/>{h.name}<span className="ml-auto font-mono text-xs">{h.primary_mac}</span>
+              </label>)}
+            </div>
+            <button type="submit" className="rounded-lg px-4 py-2 text-white bg-indigo-600">Choose image →</button>
+          </form>}
+      </Modal>
       <Modal title="Multicast deployment" open={multi} onClose={()=>setMulti(false)}>
        <form className="grid gap-3 text-xs" onSubmit={async e=>{
         e.preventDefault();
@@ -475,7 +479,7 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
             <div className="flex items-start justify-between">
               <div>
                 <h3 className="text-lg font-bold">{inspecting.name}</h3>
-                <p className="text-xs font-mono text-slate-500">{inspecting.primary_mac} • {inspecting.room_name || "Unassigned"}</p>
+                <p className="text-xs font-mono text-slate-500">{inspecting.primary_mac}</p>
               </div>
               <button onClick={() => setInspecting(null)} className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
                 <X className="w-4 h-4" />
@@ -662,15 +666,6 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium mb-1">Room / Lab</label>
-              <select value={roomID} onChange={(e) => setRoomID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
-                <option value="">Unassigned</option>
-                {rooms.map((r) => (
-                  <option key={r.id} value={r.id}>{r.name}</option>
-                ))}
-              </select>
-            </div>
-            <div>
               <label className="block text-xs font-medium mb-1">Boot Mode</label>
               <select value={bootMode} onChange={(e) => setBootMode(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
                 <option value="uefi">UEFI (snponly.efi)</option>
@@ -682,7 +677,7 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
             <div>
               <label className="block text-xs font-medium mb-1">Assigned Image</label>
               <select value={imageID} onChange={(e) => setImageID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
-                <option value="">Inherit Room Default</option>
+                <option value="">No image assigned</option>
                 {images.map((i) => (
                   <option key={i.id} value={i.id}>{i.name}{i.partition_number ? ` · partition ${i.partition_number}` : ""}</option>
                 ))}
@@ -713,7 +708,7 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
             {adJoin && (
               <div className="grid grid-cols-2 gap-2 pt-1">
                 <input value={adDomain} onChange={(e) => setADDomain(e.target.value)} placeholder="school.local" className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs" />
-                <input value={adOU} onChange={(e) => setADOU(e.target.value)} placeholder="OU=Labs,DC=school,DC=local" className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs" />
+                <input value={adOU} onChange={(e) => setADOU(e.target.value)} placeholder="OU=Workstations,DC=school,DC=local" className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs" />
               </div>
             )}
           </div>
@@ -727,16 +722,7 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
       <Modal title="Bulk Import Hosts (CSV)" open={csvModal} onClose={() => setCsvModal(false)}>
         <form onSubmit={importCSV} className="space-y-3">
           <div>
-            <label className="block text-xs font-medium mb-1">Fallback Room (if omitted in CSV)</label>
-            <select value={csvRoomID} onChange={(e) => setCsvRoomID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
-              <option value="">Unassigned</option>
-              {rooms.map((r) => (
-                <option key={r.id} value={r.id}>{r.name}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-medium mb-1">CSV Rows (name,mac,room)</label>
+            <label className="block text-xs font-medium mb-1">CSV Rows (name,mac)</label>
             <textarea rows={6} value={csvText} onChange={(e) => setCsvText(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 p-3 text-xs font-mono" />
           </div>
           <div className="flex justify-end gap-2">
@@ -756,7 +742,8 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
             <label className="flex items-center gap-2 text-sm mb-3"><input type="checkbox" required />{taskModal?.mode === "deploy" ? "Overwrite the disk or partition on this workstation" : "Publish a new capture of this workstation"}</label>
             <label className="block text-xs font-medium mb-1">Image</label>
             <select required value={taskImageID} onChange={(e) => setTaskImageID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
-              {images.map((i) => (
+              <option value="">Select an image</option>
+              {(taskModal?.mode==="deploy"?deployable:writable).map((i) => (
                 <option key={i.id} value={i.id}>{i.name}{i.partition_number ? ` · partition ${i.partition_number}` : ""}{i.is_protected ? " (Protected)" : ""}</option>
               ))}
             </select>
@@ -773,15 +760,14 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
       </Modal>
 
       <Modal
-        title={batchModal === "deploy" ? `Deploy to ${selectedIDs.length} Selected Hosts` : `Move ${selectedIDs.length} Selected Hosts`}
+        title={`Deploy to ${selectedIDs.length} selected hosts`}
         open={!!batchModal}
-        onClose={() => setBatchModal(null)}
+        onClose={() => setBatchModal(false)}
       >
         <form
           onSubmit={async (e) => {
             e.preventDefault();
             try {
-              if (batchModal === "deploy") {
                 const res = await api.batchHosts({
                   action: "deploy",
                   host_ids: selectedIDs,
@@ -789,15 +775,7 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
                   wake: batchWake,
                 });
                 onNotify(`Queued deploy for ${res.affected} hosts`);
-              } else {
-                const res = await api.batchHosts({
-                  action: "move_room",
-                  host_ids: selectedIDs,
-                  room_id: batchRoomID ? Number(batchRoomID) : null,
-                });
-                onNotify(`Moved ${res.affected} hosts`);
-              }
-              setBatchModal(null);
+              setBatchModal(false);
               setSelectedIDs([]);
               onRefresh();
             } catch (err) {
@@ -806,12 +784,11 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
           }}
           className="space-y-3"
         >
-          {batchModal === "deploy" ? (
-            <>
               <div>
                 <label className="block text-xs font-medium mb-1">Image</label>
                 <select required value={batchImageID} onChange={(e) => setBatchImageID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
-                  {images.map((i) => (
+                  <option value="">Select a captured image</option>
+                  {deployable.map((i) => (
                     <option key={i.id} value={i.id}>{i.name}{i.partition_number ? ` · partition ${i.partition_number}` : ""}</option>
                   ))}
                 </select>
@@ -822,20 +799,8 @@ export function Hosts({ interfaces,defaults,hosts, rooms, images, snapins, tasks
               </label>
               <p>{hosts.filter(h=>selectedIDs.includes(h.id)).map(h=>h.name).join(", ")}</p>
               <label className="flex items-center gap-2 text-sm"><input required type="checkbox" />Overwrite the disk or partition on these workstations</label>
-            </>
-          ) : (
-            <div>
-              <label className="block text-xs font-medium mb-1">Destination Room</label>
-              <select value={batchRoomID} onChange={(e) => setBatchRoomID(e.target.value)} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm">
-                <option value="">Unassigned</option>
-                {rooms.map((r) => (
-                  <option key={r.id} value={r.id}>{r.name}</option>
-                ))}
-              </select>
-            </div>
-          )}
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setBatchModal(null)} className="px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer">Cancel</button>
+            <button type="button" onClick={() => setBatchModal(false)} className="px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 cursor-pointer">Cancel</button>
             <button type="submit" className="px-4 py-1.5 text-sm rounded-lg bg-indigo-600 text-white font-medium cursor-pointer">Run</button>
           </div>
         </form>

@@ -3,6 +3,7 @@ package ipxe
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mist-project/mist/internal/models"
 )
@@ -52,8 +53,9 @@ func TestRenderMenuRichFOG(t *testing.T) {
 		ServerURL:  "http://10.0.0.10",
 		AgentToken: "agent-secret",
 		MAC:        "11:22:33:44:55:66",
+		Host:       &models.Host{Name: "PC", Enabled: true},
 		Images: []models.Image{
-			{ID: 1, Name: "Ubuntu Lab", OSType: "linux", DiskLayout: "gpt", IsEnabled: true},
+			{ID: 1, Name: "Ubuntu Lab", OSType: "linux", DiskLayout: "gpt", IsEnabled: true, CapturedAt: new(time.Time)},
 		},
 		PXE: models.PXESettings{
 			MenuTitle:      "School PXE",
@@ -81,5 +83,31 @@ func TestRenderMenuRichFOG(t *testing.T) {
 		if !strings.Contains(script, want) {
 			t.Fatalf("expected menu to contain %q\n%s", want, script)
 		}
+	}
+}
+
+func TestDeployEntry(t *testing.T) {
+	ctx := BootContext{PXE: models.PXESettings{ShowQuickImage: true}}
+	check := func(want string) {
+		t.Helper()
+		s := RenderScript(ctx)
+		if !strings.Contains(s, "item menu_deploy  Deploy image") || !strings.Contains(s, want) || strings.Contains(s, "quick-deploy?") || strings.Contains(s, "private-name") {
+			t.Fatal(s)
+		}
+	}
+	check("Register or enable")
+	ctx.Host = &models.Host{Enabled: true, Name: "test"}
+	ctx.Images = []models.Image{{ID: 1, Name: "private-name", IsEnabled: true}, {ID: 2, Name: "private-name", CapturedAt: new(time.Time)}}
+	check("Set a PIN")
+	ctx.PXE.DeployPIN = "secret123"
+	check("No captured images")
+	ctx.Images[0].CapturedAt = new(time.Time)
+	s := RenderScript(ctx)
+	if !strings.Contains(s, "item deploy_1") || strings.Contains(s, "item deploy_2") || !strings.Contains(s, "item menu  Cancel") || !strings.Contains(s, "/quick-deploy?") || strings.Contains(s, "secret123") {
+		t.Fatal(s)
+	}
+	ctx.PXE.ShowQuickImage = false
+	if strings.Contains(RenderScript(ctx), "menu_deploy") {
+		t.Fatal("disabled deployment still visible")
 	}
 }

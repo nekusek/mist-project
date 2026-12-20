@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"errors"
+	"net/url"
 )
 
 func (s *Store) LockUpdate(version string) error {
@@ -42,4 +43,29 @@ func (s *Store) Backup(path string) error {
 		return errors.New("backup integrity check failed")
 	}
 	return nil
+}
+
+// CheckLabUpdate reads the installed database without running migrations.
+// Call again with a backup destination once the service has stopped.
+func CheckLabUpdate(path, backup string) error {
+	uri := url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}
+	conn, err := sql.Open("sqlite", uri.String())
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	var busy bool
+	err = conn.QueryRow(`SELECT EXISTS(SELECT 1 FROM tasks WHERE status IN ('pending','active'))
+ OR EXISTS(SELECT 1 FROM multicast_sessions WHERE status IN ('waiting','running'))
+ OR EXISTS(SELECT 1 FROM settings WHERE key='update_lock' AND value!='')`).Scan(&busy)
+	if err != nil {
+		return err
+	}
+	if busy {
+		return errors.New("pending tasks, active sessions or another update prevent installation")
+	}
+	if backup == "" {
+		return nil
+	}
+	return (&Store{db: conn}).Backup(backup)
 }

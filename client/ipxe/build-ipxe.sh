@@ -26,6 +26,7 @@ cat > config/local/general.h <<'EOF'
 #define DOWNLOAD_PROTO_HTTP
 #define DOWNLOAD_PROTO_HTTPS
 #define IMAGE_SCRIPT
+#define PARAM_CMD
 #define IMAGE_PNG
 #define NET_PROTO_IPV4
 #define CONSOLE_CMD

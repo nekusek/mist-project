@@ -16,6 +16,7 @@ export function Modal({ title, open, onClose, children }: ModalProps) {
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
           <h3 className="font-semibold text-base">{title}</h3>
           <button
+            aria-label="Close"
             onClick={onClose}
             className="p-1 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
           >

@@ -9,7 +9,6 @@ import type {
   NetInterfaceInfo,
   PXESettings,
   ReleaseInfo,
-  Room,
   ScheduledTask,
   SettingsResponse,
   Snapin,
@@ -81,54 +80,11 @@ export const api = {
   },
   deletePXEBG: () => request<{ ok: boolean }>("/api/v1/ipxe/bg.png", { method: "DELETE" }),
 
-  listRooms: () => request<Room[]>("/api/v1/rooms"),
-  createRoom: (data: Partial<Room>) =>
-    request<Room>("/api/v1/rooms", { method: "POST", body: JSON.stringify(data) }),
-  updateRoom: (id: number, data: Partial<Room>) =>
-    request<Room>(`/api/v1/rooms/${id}`, { method: "PUT", body: JSON.stringify(data) }),
-  deleteRoom: (id: number) =>
-    request<{ ok: boolean }>(`/api/v1/rooms/${id}`, { method: "DELETE" }),
-  wakeRoom: (id: number) =>
-    request<{ woken_hosts: number; total_hosts: number }>(`/api/v1/rooms/${id}/wol`, {
-      method: "POST",
-    }),
-  deployRoomAll: (id: number, image_id: number, wake_hosts: boolean) =>
-    request<{ queued: number; total: number }>(`/api/v1/rooms/${id}/deploy-all`, {
-      method: "POST",
-      body: JSON.stringify({ image_id, wake_hosts }),
-    }),
-  assignRoomImage: (id: number, image_id: number) =>
-    request<{ ok: boolean }>(`/api/v1/rooms/${id}/assign-image`, {
-      method: "POST",
-      body: JSON.stringify({ image_id }),
-    }),
-  clearRoomTasks: (id: number) =>
-    request<{ ok: boolean }>(`/api/v1/rooms/${id}/clear-tasks`, { method: "POST" }),
   verifyImage: (id:number)=>request<{sha256:boolean}>(`/api/v1/images/${id}/verify`,{method:"POST"}),
   diagnostics: ()=>request<Diagnostics>("/api/v1/multicast/diagnostics"),
   receivers: (id:number)=>request<Task[]>(`/api/v1/multicast/${id}/clients`),
   startMulticast: (data:Record<string,unknown>)=>request<MulticastSession>("/api/v1/multicast",{method:"POST",body:JSON.stringify(data)}),
-  startRoomMulticast: (
-    id: number,
-    payload: {
-      image_id: number;
-      name:string; port:number;
-      interface: string;
-      mcast_addr: string;
-      min_receivers: number;
-      max_wait_sec: number;
-      max_bitrate: string;
-      ttl: number;
-      wake_hosts: boolean;
-    }
-  ) =>
-    request<MulticastSession>(`/api/v1/rooms/${id}/multicast`, {
-      method: "POST",
-      body: JSON.stringify(payload),
-    }),
-
-  listHosts: (roomId?: number) =>
-    request<Host[]>(roomId ? `/api/v1/hosts?room_id=${roomId}` : "/api/v1/hosts"),
+  listHosts: () => request<Host[]>("/api/v1/hosts"),
   createHost: (data: Partial<Host>) =>
     request<Host>("/api/v1/hosts", { method: "POST", body: JSON.stringify(data) }),
   updateHost: (id: number, data: Partial<Host>) =>
@@ -136,9 +92,8 @@ export const api = {
   deleteHost: (id: number) =>
     request<{ ok: boolean }>(`/api/v1/hosts/${id}`, { method: "DELETE" }),
   batchHosts: (payload: {
-    action: "wol" | "deploy" | "move_room" | "delete";
+    action: "wol" | "deploy" | "delete";
     host_ids: number[];
-    room_id?: number | null;
     image_id?: number;
     wake?: boolean;
   }) =>
@@ -153,10 +108,10 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ snapin_ids }),
     }),
-  importHostsCSV: (csv: string, room_id: number | null) =>
+  importHostsCSV: (csv: string) =>
     request<{ imported: number }>("/api/v1/hosts/import", {
       method: "POST",
-      body: JSON.stringify({ csv, room_id }),
+      body: JSON.stringify({ csv }),
     }),
   wakeHost: (id: number) =>
     request<{ ok: boolean }>(`/api/v1/hosts/${id}/wol`, { method: "POST" }),

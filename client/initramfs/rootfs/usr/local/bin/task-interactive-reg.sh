@@ -15,25 +15,12 @@ HOST_NAME="${INPUT_NAME:-${DEFAULT_NAME}}"
 
 read -r -p "Asset Tag (optional): " ASSET_TAG
 
-ROOMS_JSON="$(curl -fsS -H "X-Mist-Agent-Token: ${MIST_AGENT_TOKEN}" "${MIST_SERVER}/api/v1/agent/rooms" 2>/dev/null || echo '[]')"
-ROOM_ID="null"
-if [ "$(echo "${ROOMS_JSON}" | jq 'length')" -gt 0 ]; then
-    echo ""
-    echo "Available Labs / Rooms:"
-    echo "  0) Unassigned"
-    echo "${ROOMS_JSON}" | jq -r '.[] | "  \(.id)) \(.name)"'
-    read -r -p "Select Room ID [0]: " INPUT_ROOM
-    if [ -n "${INPUT_ROOM}" ] && [ "${INPUT_ROOM}" != "0" ]; then
-        ROOM_ID="${INPUT_ROOM}"
-    fi
-fi
-
 IMAGES_JSON="$(curl -fsS -H "X-Mist-Agent-Token: ${MIST_AGENT_TOKEN}" "${MIST_SERVER}/api/v1/agent/images" 2>/dev/null || echo '[]')"
 IMAGE_ID="null"
 if [ "$(echo "${IMAGES_JSON}" | jq 'length')" -gt 0 ]; then
     echo ""
     echo "Available Disk Images:"
-    echo "  0) Inherit Room Default / None"
+    echo "  0) No image assigned"
     echo "${IMAGES_JSON}" | jq -r '.[] | "  \(.id)) \(.name) (\(.os_type)/\(.disk_layout))"'
     read -r -p "Select Image ID [0]: " INPUT_IMG
     if [ -n "${INPUT_IMG}" ] && [ "${INPUT_IMG}" != "0" ]; then
@@ -88,7 +75,6 @@ BOARD=$(dmidecode -s baseboard-product-name 2>/dev/null | head -n1 || true)
 DISKS=$(lsblk -bdJ -o NAME,MODEL,SERIAL,SIZE,TYPE | jq '[.blockdevices[]|select(.type=="disk")|del(.type)]')
 PAYLOAD="$(jq -n --arg board "$BOARD" --argjson disks "$DISKS" \
     --arg name "${HOST_NAME}" \
-    --argjson room "${ROOM_ID}" \
     --argjson img "${IMAGE_ID}" \
     --arg tag "${ASSET_TAG}" \
     --arg mac "${MIST_ACTIVE_MAC}" \
@@ -103,7 +89,7 @@ PAYLOAD="$(jq -n --arg board "$BOARD" --argjson disks "$DISKS" \
     --arg dmodel "${DISK_MODEL}" \
     --argjson dsize "${DISK_SIZE:-0}" \
     --argjson nics "${NICS_JSON}" \
-    '{board_model:$board,disks:$disks,name:$name,room_id:$room,image_id:$img,asset_tag:$tag,primary_mac:$mac,ip_address:$ip,arch:$arch,boot_mode:$boot,manufacturer:$mfg,product_name:$prod,serial_number:$serial,cpu_model:$cpu,ram_bytes:$ram,disk_model:$dmodel,disk_size_bytes:$dsize,nics:$nics}')"
+    '{board_model:$board,disks:$disks,name:$name,image_id:$img,asset_tag:$tag,primary_mac:$mac,ip_address:$ip,arch:$arch,boot_mode:$boot,manufacturer:$mfg,product_name:$prod,serial_number:$serial,cpu_model:$cpu,ram_bytes:$ram,disk_model:$dmodel,disk_size_bytes:$dsize,nics:$nics}')"
 
 echo ""
 echo "Saving host registration..."
@@ -111,7 +97,7 @@ curl -fsS -X POST \
     -H "Content-Type: application/json" \
     -H "X-Mist-Agent-Token: ${MIST_AGENT_TOKEN}" \
     -d "${PAYLOAD}" \
-    "${MIST_SERVER}/api/v1/agent/register" | jq '{id, name, primary_mac, room_id, image_id}'
+    "${MIST_SERVER}/api/v1/agent/register" | jq '{id, name, primary_mac, image_id}'
 
 echo ""
 echo "Registration complete! Rebooting in 4s..."

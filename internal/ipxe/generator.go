@@ -92,7 +92,7 @@ var (
 	unsafeLabel = regexp.MustCompile(`[^[:alnum:] ._:/()+-]`)
 	slug        = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
 	arg         = regexp.MustCompile(`^[a-zA-Z0-9._-]+(=[a-zA-Z0-9,/.:_+-]+)?$`)
-	items       = []string{"local", "quickreg", "fullreg", "inventory", "menu_deploy", "menu_capture", "menu_multicast", "diag", "netinfo", "disk", "shell", "reboot", "poweroff"}
+	items       = []string{"local", "menu_deploy", "quickreg", "fullreg", "inventory", "menu_capture", "menu_multicast", "diag", "netinfo", "disk", "shell", "reboot", "poweroff"}
 )
 
 func label(s string) string { return unsafeLabel.ReplaceAllString(s, " ") }
@@ -134,9 +134,6 @@ func renderMenu(ctx BootContext) string {
 	host := "Unregistered workstation"
 	if ctx.Host != nil {
 		host = label(ctx.Host.Name)
-		if ctx.Host.RoomName != "" {
-			host += " / " + label(ctx.Host.RoomName)
-		}
 	}
 	var b strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
@@ -166,7 +163,7 @@ func renderMenu(ctx BootContext) string {
 			if !img.IsEnabled {
 				continue
 			}
-			if p.ShowQuickImage {
+			if p.ShowQuickImage && img.CapturedAt != nil {
 				choices["menu_deploy"] = append(choices["menu_deploy"], choice{"deploy", label(img.Name), "image_id", img.ID})
 			}
 			if p.ShowCapture && !img.IsProtected {
@@ -180,7 +177,15 @@ func renderMenu(ctx BootContext) string {
 		}
 	}
 	for id := range choices {
-		titles[id] = map[string]string{"menu_deploy": "Quick image deploy", "menu_capture": "Capture disk image", "menu_multicast": "Join multicast session"}[id] + "  [PIN]"
+		titles[id] = map[string]string{"menu_deploy": "Deploy image", "menu_capture": "Capture disk image", "menu_multicast": "Join multicast session"}[id] + "  [PIN]"
+	}
+	// Keep the entry discoverable on a fresh server, without exposing image
+	// names or issuing unauthenticated tasks. Respect an explicit opt-out.
+	if p.ShowQuickImage {
+		titles["menu_deploy"] = "Deploy image"
+		if p.DeployPIN != "" {
+			titles["menu_deploy"] += "  [PIN]"
+		}
 	}
 	order := items
 	if p.Order != "" {
@@ -206,6 +211,27 @@ func renderMenu(ctx BootContext) string {
 	}
 	for _, id := range order {
 		opts := choices[id]
+		if id == "menu_deploy" && p.ShowQuickImage {
+			reason := ""
+			switch {
+			case ctx.Host == nil || !ctx.Host.Enabled:
+				reason = "Register or enable this host before deploying."
+			case p.DeployPIN == "":
+				reason = "Set a PIN in Mist under PXE Menu before deploying."
+			case len(opts) == 0:
+				reason = "No captured images available. Capture and enable an image in Mist."
+			}
+			if reason != "" {
+				line(":%s\nmenu Deploy image\nitem --gap -- %s", id, reason)
+				line("item menu  Back")
+				if ctx.Host == nil {
+					line("item quickreg  Quick host registration")
+					line("item fullreg  Full host registration")
+				}
+				line("choose target || goto menu\ngoto ${target}")
+				continue
+			}
+		}
 		if len(opts) == 0 {
 			continue
 		}
@@ -219,7 +245,15 @@ func renderMenu(ctx BootContext) string {
 			if opt.action == "multicast" {
 				endpoint = "join-multicast"
 			}
-			line(":%s_%d\nform Confirm %s - %s\nitem --secret pin PIN\npresent || goto menu", opt.action, opt.id, opt.action, opt.title)
+			line(":%s_%d", opt.action, opt.id)
+			if opt.action == "deploy" {
+				line("menu Deploy image - %s", opt.title)
+				line("item --gap -- This will overwrite data on %s.", host)
+				line("item menu  Cancel")
+				line("item confirm_%d  Continue to PIN", opt.id)
+				line("choose target || goto menu\ngoto ${target}\n:confirm_%d", opt.id)
+			}
+			line("form Confirm %s - %s\nitem --secret pin PIN\npresent || goto menu", opt.action, opt.title)
 			line("params\nparam pin ${pin}\nclear pin\nchain %s/api/v1/ipxe/%s?mac=${boot_mac}&%s=%d##params || goto denied\nexit", ctx.ServerURL, endpoint, opt.idKey, opt.id)
 		}
 	}

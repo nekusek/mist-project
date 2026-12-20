@@ -60,61 +60,70 @@ func (r *Runner) tick(now time.Time) {
 func (r *Runner) execute(st models.ScheduledTask) {
 	r.store.AddAuditLog("scheduler", "schedule_execute", st.Name, st.Action, "localhost")
 
-	if st.TargetType == "room" {
-		room, err := r.store.GetRoom(st.TargetID)
+	if st.TargetType == "room" || st.TargetType == "all" {
+		var roomID *int64
+		imageID := st.ImageID
+		broadcast := "255.255.255.255"
+		// Earlier schedules must never expand to every workstation.
+		if st.TargetType == "room" {
+			room, err := r.store.GetRoom(st.TargetID)
+			if err != nil {
+				return
+			}
+			roomID = &room.ID
+			if room.BroadcastIP != "" {
+				broadcast = room.BroadcastIP
+			}
+			if imageID == nil {
+				imageID = room.DefaultImageID
+			}
+		} else if st.TargetID != 0 {
+			return
+		}
+		hosts, err := r.store.ListHosts(roomID)
 		if err != nil {
 			return
 		}
-		hosts, _ := r.store.ListHosts(&room.ID)
-		switch st.Action {
-		case "wol":
-			for _, h := range hosts {
-				_ = wol.Send(h.PrimaryMAC, room.BroadcastIP)
+		enabled := make([]models.Host, 0, len(hosts))
+		ids := make([]int64, 0, len(hosts))
+		for _, h := range hosts {
+			if h.Enabled {
+				enabled = append(enabled, h)
+				ids = append(ids, h.ID)
 			}
-		case "multicast_deploy":
-			imgID := int64(0)
-			if st.ImageID != nil {
-				imgID = *st.ImageID
-			} else if room.DefaultImageID != nil {
-				imgID = *room.DefaultImageID
-			}
-			if imgID == 0 {
-				return
-			}
-			_, err := r.mcast.StartSession(multicast.StartRequest{
-				RoomID:       &room.ID,
-				ImageID:      imgID,
-				MinReceivers: max(len(hosts), 1),
+		}
+		if len(ids) == 0 || st.Action != "wol" && imageID == nil {
+			return
+		}
+		if st.Action == "multicast_deploy" {
+			_, err = r.mcast.StartSession(multicast.StartRequest{
+				Name: st.Name, RoomID: roomID, HostIDs: ids, ImageID: *imageID, MinReceivers: len(ids), Wake: st.WakeHosts,
 			})
-			if err == nil && st.WakeHosts {
-				for _, h := range hosts {
-					_ = wol.Send(h.PrimaryMAC, room.BroadcastIP)
-				}
+			if err != nil {
+				r.store.AddAuditLog("scheduler", "schedule_failed", st.Name, err.Error(), "localhost")
 			}
-		case "deploy":
-			imgID := int64(0)
-			if st.ImageID != nil {
-				imgID = *st.ImageID
-			} else if room.DefaultImageID != nil {
-				imgID = *room.DefaultImageID
-			}
-			if imgID == 0 {
-				return
-			}
-			for _, h := range hosts {
-				if t, err := r.store.CreateTask("deploy", h.ID, &room.ID, imgID, nil); err == nil {
+			return
+		}
+		for _, h := range enabled {
+			if st.Action == "wol" {
+				_ = wol.Send(h.PrimaryMAC, broadcast)
+			} else if st.Action == "deploy" {
+				if t, e := r.store.CreateTask("deploy", h.ID, h.RoomID, *imageID, nil); e == nil {
 					r.hub.Broadcast("task_update", t)
 					if st.WakeHosts {
-						_ = wol.Send(h.PrimaryMAC, room.BroadcastIP)
+						_ = wol.Send(h.PrimaryMAC, broadcast)
 					}
 				}
 			}
 		}
 		return
 	}
+	if st.TargetType != "host" {
+		return
+	}
 
 	host, err := r.store.GetHost(st.TargetID)
-	if err != nil {
+	if err != nil || !host.Enabled {
 		return
 	}
 	bcast := "255.255.255.255"

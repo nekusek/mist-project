@@ -92,6 +92,7 @@ func (s *Server) handlePXEPreview(w http.ResponseWriter, r *http.Request) {
 	script := ipxe.RenderScript(ipxe.BootContext{
 		ServerURL: s.publicURLForRequest(r),
 
+		Host:         &models.Host{Name: "Preview host", Enabled: true},
 		MAC:          "aa:bb:cc:dd:ee:ff",
 		Images:       images,
 		ActiveMcasts: mcasts,
@@ -232,9 +233,9 @@ func (s *Server) handleExportHostsCSV(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/csv")
 	w.Header().Set("Content-Disposition", `attachment; filename="mist-hosts.csv"`)
 	cw := csv.NewWriter(w)
-	_ = cw.Write([]string{"name", "mac", "room", "ip_address", "boot_mode", "asset_tag", "notes"})
+	_ = cw.Write([]string{"name", "mac", "ip_address", "boot_mode", "asset_tag", "notes"})
 	for _, h := range hosts {
-		row := []string{h.Name, h.PrimaryMAC, h.RoomName, h.IPAddress, h.BootMode, h.AssetTag, h.Notes}
+		row := []string{h.Name, h.PrimaryMAC, h.IPAddress, h.BootMode, h.AssetTag, h.Notes}
 		for i, v := range row {
 			row[i] = csvField(v)
 		}
@@ -267,6 +268,8 @@ func (s *Server) handleImportHostsCSV(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// New exports omit the legacy group column. Keep older CSVs importable.
+	withoutRoom := len(rows) > 0 && len(rows[0]) > 2 && strings.EqualFold(strings.TrimSpace(rows[0][2]), "ip_address")
 	imported := 0
 	for idx, rec := range rows {
 		if len(rec) < 2 {
@@ -279,6 +282,9 @@ func (s *Server) handleImportHostsCSV(w http.ResponseWriter, r *http.Request) {
 		}
 		if name == "" || mac == "" {
 			continue
+		}
+		if withoutRoom {
+			rec = append([]string{rec[0], rec[1], ""}, rec[2:]...)
 		}
 		rid := req.RoomID
 		if len(rec) >= 3 && strings.TrimSpace(rec[2]) != "" {
@@ -387,6 +393,24 @@ func (s *Server) handleCreateSchedule(w http.ResponseWriter, r *http.Request) {
 	if err := decodeJSON(r, &st); err != nil || strings.TrimSpace(st.Name) == "" {
 		writeError(w, http.StatusBadRequest, "schedule name is required")
 		return
+	}
+	if (st.TargetType == "all" && st.TargetID != 0) ||
+		(st.TargetType != "all" && st.TargetType != "room" && st.TargetType != "host") ||
+		(st.TargetType == "host" && st.Action == "multicast_deploy") ||
+		(st.Action != "wol" && st.Action != "deploy" && st.Action != "multicast_deploy") {
+		writeError(w, 400, "Invalid schedule action or target")
+		return
+	}
+	if st.TargetType == "all" && st.Action != "wol" {
+		if st.ImageID == nil {
+			writeError(w, 400, "Select an image")
+			return
+		}
+		img, e := s.store.GetImage(*st.ImageID)
+		if e != nil || !img.IsEnabled || img.CapturedAt == nil {
+			writeError(w, 400, "Select an enabled, captured image")
+			return
+		}
 	}
 	created, err := s.store.CreateScheduledTask(&st)
 	if err != nil {

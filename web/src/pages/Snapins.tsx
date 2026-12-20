@@ -131,7 +131,7 @@ export function Snapins({ snapins, onRefresh, onNotify }: Props) {
         <form onSubmit={save} className="space-y-3">
           <div>
             <label className="block text-xs font-medium mb-1">Snapin Name</label>
-            <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Install Lab Software" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
+            <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Install Software" className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm" />
           </div>
           <div>
             <label className="block text-xs font-medium mb-1">Description</label>

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Cloud, Lock, UserCheck } from "lucide-react";
+import { Lock, UserCheck } from "lucide-react";
+import { Brand } from "./Brand";
 import { api } from "../api/client";
 import type { AuthState } from "../types";
 
@@ -33,20 +34,10 @@ export function AuthGate({ auth, onAuthenticated }: Props) {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-100 via-indigo-50/40 to-slate-200 dark:from-slate-950 dark:via-slate-900 dark:to-indigo-950/30">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl p-8">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="h-11 w-11 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm">
-            <Cloud className="w-6 h-6" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold tracking-tight">Mist Project</h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {auth.setup_required ? "Initial Administrator Setup" : "Network Imaging & Multicast Console"}
-            </p>
-          </div>
-        </div>
-
+    <div className="console login">
+      <div className="panel signin">
+        <div className="mast"><Brand/></div>
+        <h2>{auth.setup_required ? "Create administrator account" : "Management Console Login"}</h2>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label className="block text-sm font-medium mb-1.5">Username</label>

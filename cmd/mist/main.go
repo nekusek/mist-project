@@ -35,6 +35,20 @@ func main() {
 	}
 
 	switch sub {
+	case "check-lab-update":
+		if flag.NArg() > 2 {
+			log.Fatal("usage: check-lab-update [backup.db]")
+		}
+		cfg, err := config.Load(*configPath)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err = cfg.Validate(); err != nil {
+			log.Fatal(err)
+		}
+		if err = db.CheckLabUpdate(cfg.DBPath, flag.Arg(1)); err != nil {
+			log.Fatal(err)
+		}
 	case "preflight":
 		if flag.NArg() != 2 {
 			log.Fatal("Provide a disposable database copy")

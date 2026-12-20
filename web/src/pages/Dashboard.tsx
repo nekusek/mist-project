@@ -1,72 +1,80 @@
-import { useEffect,useState } from "react";
-import {Activity, ArrowUpRight, Boxes, Cpu, Disc3, HardDrive, MemoryStick, Monitor, Network, Radio, Server, Settings2, Workflow} from "lucide-react";
+import { Activity, ArrowRight, ChartNoAxesCombined, Clock3, Cpu, Disc3, HardDrive, ListChecks, Monitor, Radio, ScrollText } from "lucide-react";
 import { BandwidthChart } from "../components/BandwidthChart";
-import { api } from "../api/client";
 import type { AuditLog, BandwidthPoint, DashboardData, DiskImage, MulticastSession, Task } from "../types";
 import { formatBytes, statusColor } from "../utils/format";
 
 interface Props {
-  admin: boolean;
   data: DashboardData | null;
   tasks: Task[];
   multicasts: MulticastSession[];
   images: DiskImage[];
   bandwidth: BandwidthPoint[];
   auditLogs: AuditLog[];
-  onNavigate: (tab: string) => void;
+  onNavigate: (tab: "hosts"|"tasks"|"images"|"audit") => void;
 }
 
-export function Dashboard({admin,data,tasks,multicasts,images,bandwidth,auditLogs,onNavigate}: Props) {
- const [version,setVersion]=useState("");
- useEffect(()=>{
-   if(!data?.version || data.version==="dev")return;
-   api.checkUpdates().then(r=>setVersion(r.update_available?`Update ${r.latest_version}`:"Up to date")).catch(()=>setVersion("Check failed"));
- },[data?.version]);
- if(!data)return <div className="blank">Reading server status…</div>
- const active=tasks.filter(t=>["active","pending"].includes(t.status));
- const sessions=multicasts.filter(m=>["running","waiting"].includes(m.status));
- const kpis=[
-  ["Workstations",data.counts.hosts,Monitor,"hosts"],
-  ["Rooms",data.counts.rooms,Boxes,"rooms"],
-  ["Images",images.length,Disc3,"images"],
-  ["Open tasks",active.length,Workflow,"tasks"],
-  ["Multicast",sessions.length,Radio,"tasks"],
- ] as const;
- const {metrics:m,disk}=data;
- const resources=[
-  [Cpu,"CPU",m.cpu,""],
-  [MemoryStick,"Memory",m.ram_total?100*m.ram_used/m.ram_total:null,`${formatBytes(m.ram_used)} / ${formatBytes(m.ram_total)}`],
-  [HardDrive,"Image volume",disk.total_bytes?disk.used_percent:null,formatBytes(disk.free_bytes)+" free"]
- ] as const;
- return <div className="overview">
-  <div className="flex items-center justify-between flex-wrap gap-3"><h1>Overview</h1>
-   <div className="flex gap-2 text-xs items-center text-slate-500"><Server size={15}/> Mist {data.version} {version&&(admin?<button onClick={()=>onNavigate("settings")}>{version}</button>:<span>{version}</span>)}</div>
-  </div>
-  <div className="stats">
-   {kpis.map(([name,value,Icon,tab])=><button key={name} onClick={()=>onNavigate(tab)}><Icon size={18}/><span>{name}</span><b>{value}</b><ArrowUpRight size={14}/></button>)}
-  </div>
-  <div className="board">
-   <section><h2><Network/>Network traffic <small>{m.interface||"All interfaces"} · RX + TX</small></h2>
-    <BandwidthChart points={bandwidth} currentBps={bandwidth.at(-1)?.bps??0}/>
-   </section>
-   <section><h2><Cpu/>Server resources</h2>
-    {resources.map(([Icon,name,pct,detail])=><div key={name} className="my-4">
-     <div className="flex items-center gap-2 mb-2"><Icon size={15}/>{name}<small className="ml-auto">{detail}</small><b>{pct==null?"—":Math.round(pct)+"%"}</b></div>
-     <div className="meter"><div style={{width:Math.min(100,pct??0)+"%",background:(pct??0)>90?"#e88b27":undefined}}/></div>
-    </div>)}
-    <small className="font-mono break-all">{disk.path}</small>
-   </section>
-   <section><h2><Activity/>Recent tasks <button onClick={()=>onNavigate("tasks")}>View queue <ArrowUpRight size={14}/></button></h2>
-    {tasks.slice(0,6).map(t=><div key={t.id} className="entry"><b>{t.host_name}</b><span>{t.type.replaceAll("_"," ")}</span><small>{t.image_name}</small><span className={`badge ${statusColor(t.status)}`}>{t.status}</span></div>)}
-    {!tasks.length&&<div className="blank"><Workflow size={25}/>No tasks have been queued.<button onClick={()=>onNavigate("hosts")}>Manage workstations <ArrowUpRight size={14}/></button></div>}
-   </section>
-   <section><h2><Settings2/>Services</h2>
-    {data.services.map(s=><div className="entry" key={s.name}><span className="capitalize">{s.name}</span><small>{s.detail}</small><i className={s.active?"online":s.name==="multicast"&&s.detail==="idle"?"idle":"warning"}/></div>)}
-   </section>
-   <section className="lg:col-span-2"><h2><Server/>Activity log <button onClick={()=>onNavigate("audit")}>View log <ArrowUpRight size={14}/></button></h2>
-    {auditLogs.slice(0,5).map(a=><div className="entry" key={a.id}><time>{new Date(a.created_at).toLocaleString()}</time><b>{a.username}</b><span>{a.action.replaceAll("_"," ")}</span><small>{a.target}</small></div>)}
-    {!auditLogs.length&&<p>No events recorded yet.</p>}
-   </section>
-  </div>
- </div>
+export function Dashboard({ data, tasks, multicasts, images, bandwidth, auditLogs, onNavigate }: Props) {
+  if(!data) return <p className="blank">Reading server status…</p>;
+  const active = tasks.filter(t=>["active","pending"].includes(t.status));
+  const sessions = multicasts.filter(m=>["running","waiting"].includes(m.status));
+  const counters = [
+    ["Registered hosts",data.counts.hosts,Monitor,"hosts","#2377b4"],
+    ["Disk images",images.length,Disc3,"images","#8759b1"],
+    ["Open tasks",active.length,ListChecks,"tasks","#3b8c47"],
+    ["Multicast sessions",sessions.length,Radio,"tasks","#d48224"]
+  ] as const;
+  const {metrics:m,disk}=data;
+  const used = disk.total_bytes ? Math.min(100, Math.round(disk.used_percent)) : null;
+  const memory = m.ram_total ? 100*m.ram_used/m.ram_total : null;
+  const recent = [...active,...tasks.filter(t=>!active.includes(t))].slice(0,6);
+  return <div className="overview">
+    <div className="page-title"><h1>Dashboard</h1><span><Activity size={14}/>{m.interface||"All interfaces"}</span></div>
+    <div className="counters panel">
+      {counters.map(([name,value,Icon,tab,color])=><button key={name} onClick={()=>onNavigate(tab)}>
+        <Icon size={34} strokeWidth={1.7} color={color} fill={color+"16"}/>
+        <strong>{value}</strong><span>{name}</span>
+      </button>)}
+    </div>
+    <div className="dash-grid">
+      <section className="panel traffic">
+        <h2><ChartNoAxesCombined size={17}/>Bandwidth usage <small>Last 60 seconds · RX + TX</small></h2>
+        <div className="inset"><BandwidthChart points={bandwidth} currentBps={bandwidth.at(-1)?.bps??0}/></div>
+      </section>
+      <section className="panel resources">
+        <h2><HardDrive size={17}/>Server resources</h2>
+        <div className="inset">
+          <div className="usage">
+            <div className="dial" style={{background:`conic-gradient(${(used??0)>90?"#ce6228":"#2779b7"} ${used??0}%,var(--track) 0)`}}>
+              <span>{used===null?"—":used+"%"}<small>used</small></span>
+            </div>
+            <div><b>Image storage</b><p>{formatBytes(disk.free_bytes)} free of {formatBytes(disk.total_bytes)}</p><small>{disk.path}</small></div>
+          </div>
+          {([["CPU",m.cpu],["Memory",memory]] as const).map(([name,value])=>
+            <div className="resource" key={name} title={name==="Memory"?formatBytes(m.ram_used)+" / "+formatBytes(m.ram_total):name}>
+              <Cpu size={13}/>{name}<div className="meter"><div style={{width:Math.min(100,value??0)+"%"}}/></div>
+              <b>{value===null?"—":Math.round(value)+"%"}</b>
+            </div>)}
+        </div>
+      </section>
+      <section className="panel">
+        <h2><Clock3 size={16}/>Recent tasks <button onClick={()=>onNavigate("tasks")}>All tasks <ArrowRight size={13}/></button></h2>
+        <div className="overflow-x-auto">
+          <table><thead><tr><th>Host</th><th>Task</th><th>Image</th><th>Status</th></tr></thead>
+          <tbody>{recent.map(t=><tr key={t.id}>
+            <td><b>{t.host_name}</b></td><td className="capitalize">{t.type.replaceAll("_"," ")}</td><td>{t.image_name}</td>
+            <td><span className={"badge "+statusColor(t.status)}>{t.status==="active"?Math.round(t.progress_percent)+"%":t.status}</span></td>
+          </tr>)}</tbody></table>
+        </div>
+        {!recent.length&&<div className="blank"><ListChecks size={26}/>No tasks have been queued.<button onClick={()=>onNavigate("hosts")}>Manage hosts <ArrowRight size={14}/></button></div>}
+      </section>
+      <section className="panel">
+        <h2><ScrollText size={16}/>Recent activity <button onClick={()=>onNavigate("audit")}>View log <ArrowRight size={13}/></button></h2>
+        {auditLogs.slice(0,5).map(a=><div className="event-row" key={a.id}>
+          <time title={new Date(a.created_at).toLocaleString()}>{new Date(a.created_at).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit",hour12:false})}</time>
+          <span><b>{a.username}</b> {a.action.replaceAll("_"," ")} <small>{a.target}</small></span>
+        </div>)}
+        {!auditLogs.length&&<p className="blank">No events recorded yet.</p>}
+      </section>
+    </div>
+  </div>;
 }

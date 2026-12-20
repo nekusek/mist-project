@@ -39,7 +39,7 @@ export function Tasks({ tasks, multicasts, onRefresh, onNotify }: Props) {
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="font-semibold text-sm">
-                    {m.name || "Session"} #{m.id} · {m.room_name || "Custom Group"}
+                    {m.name || "Session"} #{m.id}
                   </div>
                   <div className="text-xs text-slate-500">
                     Image: {m.image_name} • {m.mcast_addr}:{m.port} ({m.interface_name || "auto"}, TTL {m.ttl})
@@ -85,7 +85,7 @@ export function Tasks({ tasks, multicasts, onRefresh, onNotify }: Props) {
           ))}
           {multicasts.length === 0 && (
             <div className="lg:col-span-2 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-8 text-center text-sm text-slate-500">
-              No multicast sessions have been run yet. Launch one from Rooms & Labs.
+              No multicast sessions have been run yet. Select hosts in Host Management and choose Multicast.
             </div>
           )}
         </div>
