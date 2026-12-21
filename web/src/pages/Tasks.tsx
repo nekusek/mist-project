@@ -75,7 +75,8 @@ export function Tasks({ tasks, multicasts, onRefresh, onNotify }: Props) {
 
               <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                 <div
-                  className="h-full bg-sky-500 transition-all"
+                  className="task-fill h-full bg-sky-500"
+                  data-running={m.status === "running"}
                   style={{ width: `${m.progress_percent}%` }}
                 />
               </div>
@@ -171,7 +172,8 @@ export function Tasks({ tasks, multicasts, onRefresh, onNotify }: Props) {
                     <div className="flex items-center gap-2">
                       <div className="flex-1 h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                         <div
-                          className="h-full bg-indigo-500 transition-all"
+                          className="task-fill h-full bg-indigo-500"
+                          data-running={t.status === "active"}
                           style={{ width: `${t.progress_percent}%` }}
                         />
                       </div>

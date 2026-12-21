@@ -73,7 +73,7 @@ export function Dashboard({
             </span>
             <div>
               {tr(name)}
-              <strong>{value}</strong>
+              <strong key={value}>{value}</strong>
             </div>
           </button>
         ))}
@@ -140,7 +140,7 @@ export function Dashboard({
                     <td>{tr(t.type)}</td>
                     <td>{t.image_name}</td>
                     <td>
-                      <span className={"badge " + statusColor(t.status)}>
+                      <span className={"badge " + statusColor(t.status)} data-status={t.status}>
                         {t.status === "active" ? Math.round(t.progress_percent) + "%" : tr(t.status)}
                       </span>
                       <TaskError task={t} />

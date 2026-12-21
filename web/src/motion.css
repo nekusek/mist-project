@@ -1,0 +1,145 @@
+/* Entry effects run on mount. Live samples only change the values in place. */
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --settle: cubic-bezier(.2, .8, .25, 1);
+  }
+
+  .sunrise {
+    animation: dawn 2.4s var(--settle);
+  }
+  .ridge {
+    animation: mist-rise 1.4s var(--settle) backwards;
+    --rise: 40px;
+  }
+  .signin, .login .mist-logo {
+    animation: mist-rise 420ms var(--settle) backwards;
+  }
+  .preferences .tool svg {
+    animation: turn-in 300ms var(--settle);
+  }
+
+  /* Keep transforms off the page container so fixed dialogs stay viewport-relative. */
+  .workspace > main {
+    animation: appear 180ms ease-out;
+  }
+  .counters button, .dash-grid > .panel, .notice {
+    animation: mist-rise 300ms var(--settle) backwards;
+  }
+  .counters button:nth-child(2) { animation-delay: 35ms; }
+  .counters button:nth-child(3) { animation-delay: 70ms; }
+  .counters button:nth-child(4) { animation-delay: 105ms; }
+  .dash-grid > .panel { animation-delay: 100ms; }
+  .dash-grid > .panel:nth-child(n + 3) { animation-delay: 150ms; }
+  .counters strong {
+    animation: mist-rise 240ms var(--settle);
+    --rise: 4px;
+  }
+  .traffic-trace {
+    animation: trace 820ms 180ms var(--settle) backwards;
+  }
+  .meter div {
+    transform-origin: left;
+    animation: fill-meter 600ms 180ms var(--settle) backwards;
+    transition: width 500ms ease;
+  }
+  .task-fill {
+    transition: width 350ms ease-out;
+  }
+  .task-fill[data-running="true"] {
+    position: relative;
+    overflow: hidden;
+  }
+  .task-fill[data-running="true"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(100deg, transparent 20%, #fff6, transparent 80%);
+    animation: transfer 2.6s ease-in-out infinite;
+  }
+  .badge[data-status="active"]::before {
+    animation: beacon 1.8s ease-in-out infinite alternate;
+  }
+  .refresh[aria-busy="true"] svg {
+    animation: refresh-turn 850ms linear infinite;
+  }
+
+  .dialog-layer, .drawer-layer, .shade {
+    animation: appear 160ms ease-out;
+  }
+  .dialog-layer > div, .popover {
+    animation: open-panel 200ms var(--settle);
+  }
+  .popover {
+    transform-origin: top;
+    --rise: -5px;
+  }
+  .drawer-layer > div {
+    animation: slide-in 260ms var(--settle);
+  }
+  @media (max-width: 1050px) {
+    .rail.shown {
+      animation: slide-in 240ms var(--settle);
+      --slide: -100%;
+    }
+  }
+
+  :is(.console, .login) :is(button, summary), .console main tbody tr {
+    transition: background-color 150ms, color 150ms, border-color 150ms, translate 160ms, scale 120ms;
+  }
+  :is(.primary, .secondary, .tool, .counters button, .console button.bg-indigo-600):not(:disabled):active {
+    scale: .97;
+  }
+  .quick summary svg:last-child {
+    transition: rotate 180ms;
+  }
+  .quick[open] summary svg:last-child {
+    rotate: 180deg;
+  }
+  @media (hover: hover) {
+    .counters button:hover {
+      translate: 0 -3px;
+    }
+    .rail nav button svg, .overview h2 button svg, .signin .primary svg {
+      transition: translate 180ms var(--settle);
+    }
+    .rail nav button:hover svg, .overview h2 button:hover svg, .signin .primary:hover svg {
+      translate: 3px 0;
+    }
+  }
+}
+
+@keyframes dawn {
+  from { transform: translateY(145px); opacity: .35; }
+}
+@keyframes appear {
+  from { opacity: 0; }
+}
+@keyframes mist-rise {
+  from { opacity: 0; transform: translateY(var(--rise, 12px)); }
+}
+@keyframes turn-in {
+  from { opacity: 0; transform: rotate(-80deg) scale(.65); }
+}
+@keyframes slide-in {
+  from { transform: translateX(var(--slide, 100%)); }
+}
+@keyframes open-panel {
+  from { opacity: 0; transform: translateY(var(--rise, 10px)) scale(.98); }
+}
+@keyframes trace {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0); }
+}
+@keyframes fill-meter {
+  from { transform: scaleX(0); }
+}
+@keyframes transfer {
+  0% { transform: translateX(-100%); }
+  75%, 100% { transform: translateX(100%); }
+}
+@keyframes beacon {
+  to { opacity: .45; }
+}
+@keyframes refresh-turn {
+  to { transform: rotate(360deg); }
+}

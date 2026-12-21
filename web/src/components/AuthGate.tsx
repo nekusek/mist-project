@@ -22,8 +22,10 @@ function Landscape() {
         </radialGradient>
       </defs>
       <rect width="760" height="940" fill="url(#sky)" />
-      <ellipse cx="530" cy="500" rx="480" ry="315" fill="url(#haze)" />
-      <circle cx="530" cy="404" r="51" fill="#eff6ff" />
+      <g className="sunrise">
+        <ellipse cx="530" cy="500" rx="480" ry="315" fill="url(#haze)" />
+        <circle cx="530" cy="404" r="51" fill="#eff6ff" />
+      </g>
       {Array.from({ length: 72 }, (_, i) => (
         <circle
           key={i}
@@ -42,7 +44,7 @@ function Landscape() {
         "M-50 699 Q141 582 417 758 T850 661",
         "M-50 837 Q105 966 399 803 T850 805",
       ].map((d, i) => (
-        <g key={d}>
+        <g key={d} className="ridge" style={{ animationDelay: `${i * 65}ms` }}>
           <path
             d={d + " V950 H-50 Z"}
             fill={["#80a6f5", "#517fef", "#2856cc", "#1e45ad", "#112e80", "#091e56"][i]}

@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "@fontsource-variable/inter";
+@import "./motion.css";
 @custom-variant dark (&:where(.dark, .dark *));
 @theme {
   --font-sans: "Inter Variable", Arial, sans-serif;
@@ -653,7 +654,6 @@ summary::-webkit-details-marker {
   border-radius: inherit;
   height: 100%;
   background: #416df1;
-  transition: width 0.6s;
 }
 .resource:nth-child(3) .meter div {
   background: #916ae6;

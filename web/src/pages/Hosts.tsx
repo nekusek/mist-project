@@ -844,7 +844,7 @@ export function Hosts({
       </Modal>
       {inspecting && (
         <div
-          className="fixed inset-0 z-40 flex justify-end bg-slate-950/50 backdrop-blur-xs"
+          className="drawer-layer fixed inset-0 z-40 flex justify-end bg-slate-950/50 backdrop-blur-xs"
           onClick={() => setInspecting(null)}
         >
           <div

@@ -36,8 +36,10 @@ export function BandwidthChart({ points, currentBps }: { points: BandwidthPoint[
         {[5, 35, 65, 95, 125].map((y) => (
           <path key={y} d={`M0 ${y}H600`} stroke="currentColor" opacity=".14" strokeDasharray="2 2" />
         ))}
-        <path d={`${line} L600 125 L${coords[0][0]} 125 Z`} fill={`url(#${id})`} />
-        <path d={line} fill="none" stroke="var(--accent)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        <g className="traffic-trace">
+          <path d={`${line} L600 125 L${coords[0][0]} 125 Z`} fill={`url(#${id})`} />
+          <path d={line} fill="none" stroke="var(--accent)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        </g>
       </svg>
       <div className="flex justify-between text-[11px] text-slate-500">
         <span>−60s</span>

@@ -75,6 +75,7 @@ export function App() {
   const [tab, setTab] = useState<Tab>("dashboard");
   const [intent, setIntent] = useState<HostAction>();
   const [visit, setVisit] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
   const [menu, setMenu] = useState(false);
   const [jump, setJump] = useState<{ tab: Tab; name: string } | null>(null);
   const [compact, setCompact] = useState(() => window.innerWidth < 650);
@@ -383,7 +384,20 @@ export function App() {
             )}
           </div>
           <div className="top-tools">
-            <button className="tool refresh" title={tr("Refresh")} onClick={() => void refreshAll()}>
+            <button
+              className="tool refresh"
+              title={tr("Refresh")}
+              aria-busy={refreshing}
+              disabled={refreshing}
+              onClick={async () => {
+                setRefreshing(true);
+                try {
+                  await refreshAll();
+                } finally {
+                  setRefreshing(false);
+                }
+              }}
+            >
               <RefreshCw />
             </button>
             <Preferences {...preferences} />
@@ -420,7 +434,7 @@ export function App() {
             )}
           </div>
         </header>
-        <main>
+        <main key={tab}>
           {jump?.tab === tab && (
             <button className="reset-view" onClick={() => navigate(tab)}>
               {jump.name} · {tr("Show all")} <X size={14} />
@@ -484,7 +498,7 @@ export function App() {
         </main>
       </div>
       {toast && (
-        <button role="status" onClick={() => setToast(null)} className={"notice " + toast.kind}>
+        <button key={toast.msg} role="status" onClick={() => setToast(null)} className={"notice " + toast.kind}>
           {tr(toast.msg)} <X size={14} />
         </button>
       )}
