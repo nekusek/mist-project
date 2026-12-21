@@ -68,8 +68,14 @@ build_checkout() {
 }
 
 case "${1:-}" in
-    --update) [[ $# == 1 || ( $# == 2 && $2 == /* && -f $2 ) ]] ||
+    --update) [[ $# == 1 || ( $# == 2 && $2 == /* ) ]] ||
                   die "Use --update alone or with an absolute path to the server package." "Użyj --update lub podaj pełną ścieżkę do paczki serwera."
+              if [[ $# == 2 ]]; then
+                  [[ -e $2 ]] || die "Package not found on this server at '$2'. Copy the .gz file there and retry." \
+                      "Na serwerze brakuje pliku '$2'. Skopiuj tam paczkę .gz i spróbuj ponownie."
+                  [[ -f $2 && -r $2 && -s $2 ]] || die "Expected a readable, non-empty package file at '$2'." \
+                      "Pod ścieżką '$2' podaj niepusty plik paczki z prawem odczytu."
+              fi
               source ./scripts/upgrade-lab.sh
               upgrade_lab "${2:-}" ;;
     --source) shift; main --checkout "$@" </dev/null ;;

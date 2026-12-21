@@ -98,6 +98,17 @@ grep '192.0.2.20 - 192.0.2.99' "$tmp/result"
 bash install.sh --help | grep -F -- '--update'
 if bash install.sh --update --source >"$tmp/result" 2>&1; then exit 1; fi
 grep -F 'Use --update alone' "$tmp/result"
+package="$tmp/mist-disks-amd64.gz"
+if bash install.sh --update "$package" >"$tmp/result" 2>&1; then exit 1; fi
+grep -F "Package not found on this server at '$package'" "$tmp/result"
+if MIST_LANG=pl bash install.sh --update "$package" >"$tmp/result" 2>&1; then exit 1; fi
+grep -F "Na serwerze brakuje pliku '$package'" "$tmp/result"
+touch "$package"
+if bash install.sh --update "$package" >"$tmp/result" 2>&1; then exit 1; fi
+grep -F 'readable, non-empty package file' "$tmp/result"
+printf 'test' >"$package"
+if bash install.sh --update "$package" >"$tmp/result" 2>&1; then exit 1; fi
+grep -F 'Run in a terminal' "$tmp/result"
 if bash install.sh --update >"$tmp/result" 2>&1; then exit 1; fi
 grep -F 'Run in a terminal' "$tmp/result"
 
