@@ -6,8 +6,8 @@ dhcp || goto retry
 isset ${proxydhcp/next-server} && set mist_ip ${proxydhcp/next-server} || set mist_ip ${next-server}
 isset ${mist_ip} || goto retry
 echo Mist Project  ${platform}/${buildarch}  ${netX/mac}  ${netX/ip}
-chain --autofree tftp://${mist_ip}/mist.ipxe && exit ||
-chain --autofree http://${mist_ip}/api/v1/ipxe/boot?mac=${netX/mac}&bootif=${netX/mac}&arch=${buildarch}&mode=${platform} && exit ||
+chain --autofree tftp://${mist_ip}/mist.ipxe && goto done ||
+chain --autofree http://${mist_ip}/api/v1/ipxe/boot?mac=${netX/mac}&bootif=${netX/mac}&arch=${buildarch}&mode=${platform} && goto done ||
 :retry
 iseq ${attempts} 4 && goto failed ||
 echo Waiting for network or Mist boot service...
@@ -17,3 +17,10 @@ goto network
 echo Check DHCP next-server, TFTP mist.ipxe and HTTP reachability.
 sleep 5
 exit 1
+
+:done
+# Older Mist servers leave "selected" set when the menu returns to firmware.
+iseq ${platform}/${buildarch}/${selected} efi/x86_64/local || exit 0
+echo Starting Windows Boot Manager...
+sanboot --no-describe --drive 0 --filename \EFI\Microsoft\Boot\bootmgfw.efi || exit 0
+exit 0

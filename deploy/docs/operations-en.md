@@ -83,6 +83,20 @@ The script copies the running kernel from `/boot`, adds selected matching driver
 
 Run `bash scripts/pxe-uefi.sh --restore` to roll back and before upgrading Mist. The PXE kernel copy does not track Debian security updates automatically. After rebooting the server into a newer kernel, restore the original pair and run the procedure again.
 
+### Local Windows boot from NVMe
+
+On x64 UEFI, **Boot from local disk** and a timeout with local boot as the default look for the first available `\EFI\Microsoft\Boot\bootmgfw.efi` on firmware-visible disks. If loading fails, control returns to firmware. BIOS still uses drive `0x80`. This prioritizes Windows on multi-boot systems. Disconnect unnecessary bootable media for the test.
+
+If DHCP already serves `snponly-usb.efi`, replacing just that file also works with the `lab-6bd66fd` server. Run these commands as root from the repository when clients are idle. This affects all machines using this filename. DHCP, the PXE kernel and initramfs stay unchanged.
+
+```bash
+git pull --ff-only &&
+sha256sum -c client/ipxe/prebuilt/SHA256SUMS &&
+install -m 0644 -b -S .prev client/ipxe/prebuilt/snponly-usb.efi /var/lib/mist/tftp/snponly-usb.efi
+```
+
+To undo the last replacement, run `mv /var/lib/mist/tftp/snponly-usb.efi.prev /var/lib/mist/tftp/snponly-usb.efi`. If selecting **Windows Boot Manager** directly in the firmware menu also fails, check the Windows EFI partition and boot entry.
+
 ### USB keyboard in the UEFI menu
 
 If the countdown continues but the arrow keys do nothing, plug a wired keyboard into a rear USB port before powering on. If the countdown also stops, try text mode first. Temporarily clear **Render 1024x768 PNG Background** in **PXE Menu** and save. This display change affects the whole lab.

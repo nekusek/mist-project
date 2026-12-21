@@ -1,6 +1,8 @@
 package ipxe
 
 import (
+	"bytes"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -131,5 +133,38 @@ func TestCompactMenu(t *testing.T) {
 	ctx.Host = nil
 	if !strings.Contains(RenderScript(ctx), "item quickreg") {
 		t.Fatal("no way to register")
+	}
+}
+
+func TestLocalBoot(t *testing.T) {
+	for _, extended := range []bool{false, true} {
+		s := RenderScript(BootContext{PXE: models.PXESettings{Extended: extended}})
+		for _, want := range []string{
+			"choose --default local --timeout 8000 selected || goto local\ngoto ${selected}",
+			":local\niseq ${platform} efi && goto local_efi ||\nsanboot --no-describe --drive 0x80 || exit 0\nexit 0",
+			":local_efi\nclear selected ||\niseq ${buildarch} x86_64 || exit 0",
+			`sanboot --no-describe --drive 0 --filename \EFI\Microsoft\Boot\bootmgfw.efi || exit 0` + "\nexit 0",
+		} {
+			if !strings.Contains(s, want) {
+				t.Fatalf("extended=%v: missing %q in %s", extended, want, s)
+			}
+		}
+	}
+}
+
+func TestUSBBootloaderMatchesLegacyMenu(t *testing.T) {
+	chain, err := os.ReadFile("../../client/ipxe/chain.ipxe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	loader, err := os.ReadFile("../../client/ipxe/prebuilt/snponly-usb.efi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(chain) == 0 || !bytes.Contains(loader, chain) {
+		t.Fatal("rebuild snponly-usb.efi after updating the embedded script")
+	}
+	if !bytes.Contains(chain, []byte(`iseq ${platform}/${buildarch}/${selected} efi/x86_64/local || exit 0`)) {
+		t.Fatal("only local selections on x64 UEFI should trigger the compatibility path")
 	}
 }

@@ -184,7 +184,19 @@ func renderMenu(ctx BootContext) string {
 		}
 	}
 	line("choose --default %s --timeout %d selected || goto local\ngoto ${selected}", p.DefaultItem, p.TimeoutSec*1000)
-	line(":local\niseq ${platform} efi && exit 0 || sanboot --no-describe --drive 0x80 || exit 0")
+	// Exiting iPXE may return to the firmware picker, especially after a
+	// one-time network boot. Drive 0 searches all UEFI disks, including NVMe.
+	line(":local")
+	line("iseq ${platform} efi && goto local_efi ||")
+	line("sanboot --no-describe --drive 0x80 || exit 0")
+	line("exit 0")
+	line(":local_efi")
+	// Tell the compatibility loader that this menu already handled local boot.
+	line("clear selected ||")
+	line("iseq ${buildarch} x86_64 || exit 0")
+	line("echo Starting Windows Boot Manager...")
+	line(`sanboot --no-describe --drive 0 --filename \EFI\Microsoft\Boot\bootmgfw.efi || exit 0`)
+	line("exit 0")
 	for _, action := range []struct{ id, kind string }{{"quickreg", "register"}, {"fullreg", "interactive_register"}, {"inventory", "register"}, {"disk", "disk"}, {"diag", "diag"}} {
 		if titles[action.id] == "" {
 			continue

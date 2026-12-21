@@ -153,6 +153,20 @@ Skrypt kopiuje bieżące jądro z `/boot`, wybiera sterowniki z pasującego kata
 
 Polecenie `bash scripts/pxe-uefi.sh --restore` cofa zmianę. Wykonaj je przed aktualizacją Mist. Kopia jądra PXE nie aktualizuje się sama po aktualizacji Debiana. Aby zastosować nowsze jądro, po restarcie serwera przywróć oryginały i powtórz procedurę.
 
+### Windows na NVMe po wybraniu rozruchu lokalnego
+
+Na UEFI x64 opcja **Boot from local disk** oraz odliczanie z wybraną domyślną opcją lokalną wyszukują pierwszy dostępny plik `\EFI\Microsoft\Boot\bootmgfw.efi` na dyskach widocznych dla UEFI. Jeśli rozruch się nie uda, sterowanie wraca do firmware. W trybie BIOS Mist nadal wybiera dysk `0x80`. Na stacjach z kilkoma systemami ta opcja preferuje Windows. Na czas próby odłącz zbędne nośniki rozruchowe.
+
+Jeśli DHCP wskazuje już `snponly-usb.efi`, także na serwerze `lab-6bd66fd` wystarczy zaktualizować ten plik. Wykonaj poniższe polecenia jako root z katalogu repozytorium, gdy inne stacje nie pobierają pliku. Zmiana dotyczy wszystkich stacji używających tej nazwy. Ustawienia DHCP, jądro klienta oraz initramfs pozostają bez zmian.
+
+```bash
+git pull --ff-only &&
+sha256sum -c client/ipxe/prebuilt/SHA256SUMS &&
+install -m 0644 -b -S .prev client/ipxe/prebuilt/snponly-usb.efi /var/lib/mist/tftp/snponly-usb.efi
+```
+
+Aby cofnąć ostatnią podmianę, wykonaj `mv /var/lib/mist/tftp/snponly-usb.efi.prev /var/lib/mist/tftp/snponly-usb.efi`. Jeśli ręczny rozruch przez **Windows Boot Manager** w menu płyty też zawodzi, sprawdź stan partycji EFI i wpisu startowego Windows.
+
 ### Klawiatura USB w menu UEFI
 
 Jeśli licznik odlicza, ale strzałki nie działają, podłącz zwykłą przewodową klawiaturę bezpośrednio do tylnego portu USB przed włączeniem komputera. Jeśli zatrzymał się też licznik, sprawdź najpierw menu tekstowe. W **Menu PXE** wyłącz na czas testu **Pokaż tło PNG 1024 × 768** i zapisz ustawienia. Zmiana wyglądu obejmuje całą pracownię.
