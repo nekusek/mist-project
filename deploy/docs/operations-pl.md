@@ -142,6 +142,14 @@ Zarejestrowany komputer bez zleconego zadania domyślnie pokazuje **Boot from lo
 
 Jeśli licznik odlicza, ale strzałki nie działają, podłącz zwykłą przewodową klawiaturę bezpośrednio do tylnego portu USB przed włączeniem komputera. Jeśli zatrzymał się też licznik, sprawdź najpierw menu tekstowe. W **Menu PXE** wyłącz na czas testu **Pokaż tło PNG 1024 × 768** i zapisz ustawienia. Zmiana wyglądu obejmuje całą pracownię.
 
+**Gdy Mist obsługuje ProxyDHCP na Debianie**, możesz sprawdzić klawiaturę na jednym komputerze bez zmiany ustawień routera. Poczekaj na zakończenie innych transferów TFTP. Skrypt restartuje usługę `mist-pxe` na początku i na końcu próby. Wybierz komputer z wbudowaną kartą Ethernet bez oczekujących zadań. Plik EFI jest niepodpisany i może przejąć kontroler USB.
+
+```bash
+sudo bash scripts/pxe-usb-test.sh
+```
+
+Podaj adres MAC przewodowej karty sieciowej. Pozostaw terminal otwarty, uruchom komputer przez PXE i sprawdź strzałki. Naciśnij Enter na serwerze, by przywrócić konfigurację. Plik `snponly-usb.efi` pozostanie w katalogu TFTP. Skrypt wymaga standardowych reguł ProxyDHCP instalatora. Jeżeli serwer straci zasilanie w trakcie testu, sprawdź `/etc/mist/pxe.conf` i kopię zapasową, której ścieżkę wypisał skrypt.
+
 Dla UEFI x64 z zewnętrznym DHCP i TFTP można przetestować [wariant z obsługą USB](../../client/ipxe/prebuilt/README.md). Użyj stacji bez oczekujących zadań, z wbudowaną kartą Ethernet. Ten plik EFI jest niepodpisany i może przejąć kontroler USB, co może zakłócić pracę innych urządzeń USB. W aktualnym klonie repozytorium na serwerze Mist wykonaj poniższe polecenia. Jeśli zmieniono katalog TFTP, dostosuj ścieżkę.
 
 ```bash

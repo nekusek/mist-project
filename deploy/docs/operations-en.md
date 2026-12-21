@@ -72,6 +72,14 @@ To verify the four replacement scripts against the bundled archive, run `bash cl
 
 If the countdown continues but the arrow keys do nothing, plug a wired keyboard into a rear USB port before powering on. If the countdown also stops, try text mode first. Temporarily clear **Render 1024x768 PNG Background** in **PXE Menu** and save. This display change affects the whole lab.
 
+**If Mist runs ProxyDHCP on Debian**, you can test one machine without changing router settings. Wait until other TFTP transfers finish. The helper restarts `mist-pxe` at the beginning and end of the test. Use a machine with built-in Ethernet and no queued jobs. The unsigned EFI loader can take over USB controllers.
+
+```bash
+sudo bash scripts/pxe-usb-test.sh
+```
+
+Enter the wired NIC MAC address. Leave the terminal open, PXE boot the workstation and test the arrow keys. Press Enter on the server to restore the configuration. The optional file `snponly-usb.efi` stays in the TFTP root. The helper requires the standard installer ProxyDHCP rules. If the server loses power during the test, check `/etc/mist/pxe.conf` against the backup path printed by the helper.
+
 For x64 UEFI with external DHCP and TFTP, try the [optional USB keyboard loader](../../client/ipxe/prebuilt/README.md) on a machine with built-in Ethernet and no queued jobs. This unsigned loader can take over USB controllers and disrupt other USB devices. Run these commands in an up-to-date clone on the Mist server. Adjust the destination for a custom TFTP root.
 
 ```bash
