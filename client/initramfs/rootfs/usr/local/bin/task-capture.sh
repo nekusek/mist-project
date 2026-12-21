@@ -2,13 +2,10 @@
 set -Eeuo pipefail
 source /usr/local/bin/disk-helper.sh
 
-trap 'report_progress failed 0 0 0 0 "Capture failed at line $LINENO" || true' ERR
-
-DISK="$(select_primary_disk)"
-if [ -z "${DISK}" ]; then
-    report_progress "failed" 0 0 0 0 "no target disk found"
-    exit 1
-fi
+DISK=$(select_task_disk) || exit 1
+echo "Capture source: $DISK"
+phase="reading the partition table on $DISK"
+trap 'report_progress failed 0 0 0 0 "Capture failed during $phase (line $LINENO)" || true' ERR
 
 DISK_SIZE="$(lsblk -bdn -o SIZE "${DISK}" | tr -d ' ')"
 LAYOUT="$(lsblk -dnro PTTYPE "$DISK")"
@@ -17,6 +14,7 @@ LAYOUT="$(lsblk -dnro PTTYPE "$DISK")"
 
 report_progress "active" 1 0 0 "${DISK_SIZE}"
 
+phase="uploading disk metadata"
 sfdisk --dump "${DISK}" > /tmp/partition_table.sfdisk
 curl -fsS -X PUT \
     -H "X-Mist-Task-Token: ${MIST_TASK_TOKEN}" \
@@ -29,6 +27,7 @@ curl -fsS -X PUT \
     --upload-file /tmp/mbr_backup.bin \
     "${MIST_SERVER}/api/v1/stream/capture/${MIST_IMAGE_SLUG}/mbr_backup.bin" >/dev/null
 
+phase="selecting partitions"
 PARTS_LIST="$(lsblk -lnpo NAME,TYPE "${DISK}" | awk '$2 == "part" {print $1}')"
 if ((MIST_PARTITION)); then
     selected=$(part_dev "$DISK" "$MIST_PARTITION")
@@ -56,6 +55,7 @@ while IFS= read -r PDEV; do
 
     FSTYPE=${FSTYPE:-raw}
     if ((MIST_PARTITION)); then [[ $FSTYPE != raw && $FSTYPE != swap ]]; fi
+    phase="reading $PDEV ($FSTYPE)"
     PC_BIN="$(partclone_bin_for_fs "${FSTYPE}")"
     OUT_FILE="p${PNUM}.partclone.zst"
     PCT=$((IDX * 90 / TOTAL_PARTS))
@@ -68,6 +68,7 @@ while IFS= read -r PDEV; do
     partclone_ui Capture "$PNUM" "$FSTYPE" "$details"
     clone=("$PC_BIN" -c -s "$PDEV" -o - -a2 "${PC_UI[@]}")
     if [[ $PC_BIN == dd ]]; then clone=(dd if="$PDEV" bs=1M status=progress); fi
+    phase="$PC_BIN, compression or upload of $PDEV ($FSTYPE)"
     RESP=$("${clone[@]}" | zstd -T"$THREADS" -"$ZLVL" -q -c | curl -fsS --connect-timeout 10 --speed-time 90 --speed-limit 1 -H "X-Mist-Task-Token: $MIST_TASK_TOKEN" --upload-file - "$MIST_SERVER/api/v1/stream/capture/$MIST_IMAGE_SLUG/$OUT_FILE")
     COMP_BYTES="$(echo "${RESP}" | jq -r '.bytes // 0')"
 
@@ -88,6 +89,7 @@ while IFS= read -r PDEV; do
         '. + [{number:$num,device:$dev,file_name:$fn,filesystem:$fs,size_bytes:$sz,compressed_bytes:$csz,label:$lbl,resizable:$rsz}]')"
 done <<< "${PARTS_LIST}"
 
+phase="publishing the image manifest"
 MANIFEST="$(jq -n \
     --arg layout "${LAYOUT}" \
     --arg disk "${DISK}" \

@@ -39,7 +39,7 @@ func (s *Store) GetTask(id int64) (*models.Task, error) {
 		       t.room_id, t.image_id, COALESCE(i.name, ''), t.multicast_session_id,
 		       t.status, t.progress_percent, t.speed_bps, t.bytes_transferred, t.bytes_total,
 		       t.eta_seconds, t.active_nic, t.active_mac, t.token, t.error_message,
-		       t.started_at, t.finished_at, t.created_at, t.updated_at,t.ready_partition,t.link_speed_mbps
+		       t.started_at, t.finished_at, t.created_at, t.updated_at,t.ready_partition,t.link_speed_mbps,t.disk_id
 		FROM tasks t
 		LEFT JOIN hosts h ON h.id = t.host_id
 		LEFT JOIN images i ON i.id = t.image_id
@@ -54,7 +54,7 @@ func (s *Store) GetTaskByToken(token string) (*models.Task, error) {
 		       t.room_id, t.image_id, COALESCE(i.name, ''), t.multicast_session_id,
 		       t.status, t.progress_percent, t.speed_bps, t.bytes_transferred, t.bytes_total,
 		       t.eta_seconds, t.active_nic, t.active_mac, t.token, t.error_message,
-		       t.started_at, t.finished_at, t.created_at, t.updated_at,t.ready_partition,t.link_speed_mbps
+		       t.started_at, t.finished_at, t.created_at, t.updated_at,t.ready_partition,t.link_speed_mbps,t.disk_id
 		FROM tasks t
 		LEFT JOIN hosts h ON h.id = t.host_id
 		LEFT JOIN images i ON i.id = t.image_id
@@ -69,7 +69,7 @@ func (s *Store) GetPendingTaskForHost(hostID int64) (*models.Task, error) {
 		       t.room_id, t.image_id, COALESCE(i.name, ''), t.multicast_session_id,
 		       t.status, t.progress_percent, t.speed_bps, t.bytes_transferred, t.bytes_total,
 		       t.eta_seconds, t.active_nic, t.active_mac, t.token, t.error_message,
-		       t.started_at, t.finished_at, t.created_at, t.updated_at,t.ready_partition,t.link_speed_mbps
+		       t.started_at, t.finished_at, t.created_at, t.updated_at,t.ready_partition,t.link_speed_mbps,t.disk_id
 		FROM tasks t
 		LEFT JOIN hosts h ON h.id = t.host_id
 		LEFT JOIN images i ON i.id = t.image_id
@@ -88,7 +88,7 @@ func (s *Store) ListTasks(limit int) ([]models.Task, error) {
 		       t.room_id, t.image_id, COALESCE(i.name, ''), t.multicast_session_id,
 		       t.status, t.progress_percent, t.speed_bps, t.bytes_transferred, t.bytes_total,
 		       t.eta_seconds, t.active_nic, t.active_mac, t.token, t.error_message,
-		       t.started_at, t.finished_at, t.created_at, t.updated_at,t.ready_partition,t.link_speed_mbps
+		       t.started_at, t.finished_at, t.created_at, t.updated_at,t.ready_partition,t.link_speed_mbps,t.disk_id
 		FROM tasks t
 		LEFT JOIN hosts h ON h.id = t.host_id
 		LEFT JOIN images i ON i.id = t.image_id
@@ -244,7 +244,7 @@ func scanTask(rs rowScanner) (*models.Task, error) {
 		&roomID, &t.ImageID, &t.ImageName, &mcastID,
 		&t.Status, &t.ProgressPercent, &t.SpeedBps, &t.BytesTransferred, &t.BytesTotal,
 		&t.ETASeconds, &t.ActiveNIC, &t.ActiveMAC, &t.Token, &t.ErrorMessage,
-		&startedAt, &finishedAt, &t.CreatedAt, &t.UpdatedAt, &t.ReadyPartition, &t.LinkSpeed,
+		&startedAt, &finishedAt, &t.CreatedAt, &t.UpdatedAt, &t.ReadyPartition, &t.LinkSpeed, &t.DiskID,
 	)
 	if err != nil {
 		return nil, err

@@ -11,6 +11,31 @@ if command -v cpio >/dev/null && command -v zstd >/dev/null; then
 fi
 
 partclone_ui Capture 2 ntfs 2>"$tmp/stderr"
+# The server test uses the same simulated NVMe serial, model and capacity.
+(
+    inventory=$'/dev/sda\n/dev/nvme0n1'
+    mounted=
+    fixed_disks() { printf '%s\n' "$inventory"; }
+    lsblk() {
+        case "$*" in
+            *MOUNTPOINT*) echo "$mounted" ;;
+            *nvme*) echo '{"blockdevices":[{"serial":"MISTTEST   ","model":"QEMU NVMe Ctrl   ","size":536870912}]}' ;;
+            *) echo '{"blockdevices":[{"serial":"data","model":"WDC","size":1000204886016}]}' ;;
+        esac
+    }
+    wanted=5d5820a6f9db8a44272690c6c13f90e553aac604589887a687c0b908d5d7d399
+    [[ $(select_primary_disk "$wanted") == /dev/nvme0n1 ]]
+    if select_primary_disk 2>/dev/null; then exit 1; fi
+    inventory=/dev/sda
+    if select_primary_disk "$wanted" 2>/dev/null; then exit 1; fi
+    [[ $(select_primary_disk) == /dev/sda ]]
+    inventory=$'/dev/nvme0n1\n/dev/nvme1n1'
+    if select_primary_disk "$wanted" 2>/dev/null; then exit 1; fi
+    inventory=/dev/nvme1n1
+    [[ $(select_primary_disk "$wanted") == /dev/nvme1n1 ]]
+    mounted=/mnt
+    if select_primary_disk "$wanted" 2>/dev/null; then exit 1; fi
+)
 [[ ${PC_UI[*]} == '--prog-second -f 1' ]]
 [[ $(capture_threads 1 524288 1) == 1 ]]
 [[ $(capture_threads 3 4194304 1) == 2 ]]

@@ -1,9 +1,10 @@
 #!/bin/bash
 set -Eeuo pipefail
 source /usr/local/bin/disk-helper.sh
-phase="target disk selection"
+disk=$(select_task_disk) || exit 1
+echo "Deployment target: $disk"
+phase="loading image metadata"
 trap 'report_progress failed 0 0 0 0 "Deploy failed during $phase (line $LINENO)" || true' ERR
-disk=$(select_primary_disk)
 base="$MIST_SERVER/api/v1/stream"
 auth="X-Mist-Task-Token: $MIST_TASK_TOKEN"
 get() {
@@ -65,6 +66,9 @@ report_progress active 0 0 0 "$total"
 phase="multicast readiness"
 wait_partition 1
 heartbeat 0 >/dev/null
+# A multicast receiver may have waited several minutes since initial discovery.
+phase="rechecking target disk before writing"
+[[ $(select_task_disk) == "$disk" ]]
 if ((!MIST_PARTITION)); then
     phase="writing the partition table"
     sfdisk --wipe always --wipe-partitions always "$disk" < "$table"

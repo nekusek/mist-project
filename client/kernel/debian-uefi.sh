@@ -37,5 +37,7 @@ for name in r8169 igc e1000 xhci_pci usbhid nvme; do
 done
 client=$(dirname "$0")/../initramfs/rootfs
 install -m 755 "$client/init" "$tmp/fs/init"
-install -Dm755 "$client/usr/local/bin/task-register.sh" "$tmp/fs/usr/local/bin/task-register.sh"
+for script in task-register task-capture task-deploy disk-helper; do
+    install -Dm755 "$client/usr/local/bin/$script.sh" "$tmp/fs/usr/local/bin/$script.sh"
+done
 (cd "$tmp/fs" && find . -print0 | LC_ALL=C sort -z | cpio --quiet --null -o -H newc --owner=0:0) | zstd -q -3 -c >"$output"

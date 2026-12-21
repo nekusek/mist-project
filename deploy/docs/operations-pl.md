@@ -151,7 +151,7 @@ bash scripts/pxe-uefi.sh
 
 Skrypt kopiuje bieżące jądro z `/boot`, wybiera sterowniki z pasującego katalogu modułów i dodaje je do klienta Mist. Zachowuje oryginalną parę plików w `/var/backups/mist-pxe-uefi`. Usługa Mist, system serwera, iPXE i DHCP pozostają bez zmian. Najpierw uruchom jedną stację bez zadań i wybierz **Quick host registration**. Sprawdź komunikat **Registration successful** i adres MAC w panelu. Jeśli rozruch zatrzyma się, zanotuj ostatni komunikat i etap (pobieranie jądra, wykrywanie sprzętu, DHCP, inwentaryzacja lub żądanie rejestracji). Przed obrazowaniem sprawdź, czy wykryto właściwy dysk i kartę sieciową.
 
-Polecenie `bash scripts/pxe-uefi.sh --restore` cofa zmianę. Wykonaj je przed aktualizacją Mist. Kopia jądra PXE nie aktualizuje się sama po aktualizacji Debiana. Aby zastosować nowsze jądro, po restarcie serwera przywróć oryginały i powtórz procedurę.
+Polecenie `bash scripts/pxe-uefi.sh --restore` cofa zmianę. Aktualizator z gałęzi `main` zachowuje zweryfikowany zestaw UEFI. Kopia jądra PXE nie aktualizuje się sama po aktualizacji Debiana. Aby zastosować nowsze jądro, po restarcie serwera przywróć oryginały i powtórz procedurę.
 
 ### Windows na NVMe po wybraniu rozruchu lokalnego
 
@@ -243,3 +243,18 @@ Dla późniejszych zgodnych wydań z wersją `vX.Y.Z` użyj Settings & Users alb
 Wbudowana aktualizacja blokuje nowe zadania, wykonuje kopię SQLite, konfiguracji i plików startowych w katalogu `backup-*` wewnątrz `data_dir` i testuje migracje na odrębnej kopii. Przy błędzie podmiany plików lub zlecenia restartu próbuje odtworzyć pliki. Kontroluj dziennik i `/api/v1/health` po restarcie. Brak automatycznego wycofania po późniejszym błędzie rozruchu.
 
 **Odzyskiwanie.** Wstrzymaj PXE, zatrzymaj Mist i zachowaj osobną kopię nieudanej instalacji. Odtwórz z jednego punktu czasowego poprzedni program, zestaw TFTP, konfigurację i bazę. Przenieś na bok aktualne pliki WAL/SHM przed odtworzeniem. Przy kopii wykonywanej na zimno przywróć pasujące pliki poboczne, przy kopii VACUUM użyj samodzielnego pliku bazy. W kopii wbudowanej plik programu nazywa się `mist-server-linux-amd64` lub odpowiednio arm64. Przywróć tryby 0755 dla programu, 0644 dla plików TFTP i 0600 dla JSON. Nie kasuj magazynów. Sprawdź integralność bazy, adresy i generacje przed ponownym uruchomieniem. Gdy po przerwanym procesie utrzyma się `update_lock`, najpierw ustal stan plików i upewnij się, że nie działa żadna aktualizacja. Udany start docelowej wersji zwalnia jej blokadę.
+
+## Wybór dysków
+
+Panel z serwera `lab-6bd66fd` nie zawiera tych pól. Użyj kompilacji z gałęzi `main` lub paczki serwera `lab-disks`, jeśli ją masz. Dla tej paczki skopiuj plik na serwer do `/tmp`. Gdy zadania i rozruchy PXE się zakończą, uruchom w katalogu repozytorium jako root
+
+```bash
+git pull --ff-only
+bash install.sh --update /tmp/mist-disks-amd64.gz
+```
+
+Instalator pobiera bazowy pakiet klienta, sprawdza sumy kontrolne, tworzy kopię bazy i plików oraz restartuje Mist. Zachowuje zweryfikowane jądro i sterowniki z `pxe-uefi.sh`. Po aktualizacji odśwież panel.
+
+W **Komputery → Edytuj komputer → Dyski do obrazowania** wybierz dysk źródłowy dla Capture i dysk docelowy dla Deploy. Możesz wskazać ten sam nośnik w obu polach. Porównaj model, pojemność i numer seryjny. **Przywracanie nadpisuje dane na wskazanym celu.** Zapisz ustawienia przed utworzeniem zadania. Każdy odbiorca grupy i multicastu używa własnego celu.
+
+Automatyczny wybór działa przy jednym zapisywalnym dysku stałym. Jeśli brakuje listy dysków, wykonaj szybką rejestrację w PXE. Ręczny wybór wymaga unikalnego dopasowania numeru seryjnego, modelu i pojemności. Po wymianie dysku odśwież rejestrację i wybierz nowy nośnik. Klient zatrzyma zadanie, jeśli nie znajdzie wskazanego dysku lub wykryje kilka dopasowań. Szczegóły błędu sprawdzisz w zadaniach.

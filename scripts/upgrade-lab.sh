@@ -14,6 +14,10 @@ lab_finish() {
         msg "Update interrupted. Restoring previous service." "Przerwano aktualizację. Przywracam poprzednią usługę." >&2
         if (( swapping )); then
             systemctl stop mist
+            if (( uefi )); then
+                cp -p "$backup/uefi-installed" "$uefi_dir/installed.rollback" &&
+                    mv -fT "$uefi_dir/installed.rollback" "$uefi_dir/installed" || echo "Check $uefi_dir/installed" >&2
+            fi
             for i in "${!files[@]}"; do
                 cp -p "$backup/${names[i]}" "${staged[i]}" &&
                     mv -fT "${staged[i]}" "${files[i]}" || echo "Restore failed: ${files[i]}" >&2
@@ -69,6 +73,10 @@ upgrade_lab() (
     # First Partclone display update from 618decb.
     display_client=3001cfe90b11b73c5a75d9138f35be139a177c7ffa5be009189b969875c6d634
     speed_client=a380d3befc49c67004dffee80d9f91250c69b6bad4fe3ed4646ba87325e147c8
+    previous_client=ae8845e698ca8ab5592f3d2175d0ea1f82dc443bd2b87920229d82e5ee0ca5bd
+    previous_server=4a9f9f4cc1c4550ddaad406f67dcbd40cb74bb78cd5986b6a0f5cbbb1ce26ba5
+    uefi_dir=/var/backups/mist-pxe-uefi
+    uefi=0
     stopped=0 swapping=0 bin_stage='' boot_stage=''
     TMP_DIR=$(mktemp -d)
     trap lab_finish EXIT
@@ -76,6 +84,34 @@ upgrade_lab() (
     download_lab
     (cd "$MIST_ASSET_DIR" && sha256sum -c checksums.txt)
     candidate="$MIST_ASSET_DIR/${names[0]}"
+    # Optional prebuilt console/server distributed separately from the base lab archive.
+    if [[ -n ${1:-} ]]; then
+        cp -- "$1" "$TMP_DIR/server.gz"
+        [[ $(sha256sum <"$TMP_DIR/server.gz") == '55aafb640e1e319e52ebaee24f3875212f9df9720e401c322a96cbe7623ff249  -' ]] ||
+            die 'Invalid disk selection server package.' 'Błędna suma kontrolna paczki serwera.'
+        gzip -dc "$TMP_DIR/server.gz" >"$candidate"
+        LAB_TAG=lab-disks
+    fi
+    # The Debian UEFI test keeps a separate kernel and matching modules.
+    # Preserve both. Only append our verified userspace layer to a known pair.
+    if [[ -d $uefi_dir ]]; then
+        uefi=1
+        initrd=${names[2]}
+        layer=client/initramfs/lab-6bd66fd.cpio.zst
+        (cd "$uefi_dir" && sha256sum -c original) &&
+            (cd "$tftp" && sha256sum -c "$uefi_dir/installed") ||
+            die "Modified UEFI files or backup." "Zmienione pliki UEFI lub kopia."
+        for name in vmlinuz-mist "$initrd"; do
+            digest=$(sha256sum <"$tftp/$name")
+            grep -qxF "${digest%% *}  $name" "$uefi_dir/installed" ||
+                die "Unknown UEFI file." "Nieznany plik UEFI."
+        done
+        cp "$tftp/$initrd" "$MIST_ASSET_DIR/$initrd"
+        if ! tail -c "$(stat -c %s "$layer")" "$tftp/$initrd" | cmp -s - "$layer"; then
+            cat "$layer" >>"$MIST_ASSET_DIR/$initrd"
+        fi
+        zstd -qt "$MIST_ASSET_DIR/$initrd"
+    fi
     changed=0
     for i in "${!files[@]}"; do
         file=${files[i]}
@@ -83,8 +119,9 @@ upgrade_lab() (
         if ! cmp -s "$file" "$MIST_ASSET_DIR/${names[i]}"; then
             digest=$(sha256sum <"$file")
             [[ $digest == "${old[i]}  -" || $digest == "${classic[i]}  -" || $digest == "${bilingual[i]}  -" ||
-               ( $i == 0 && $digest == "$compact_server  -" ) ||
-               ( $i == 2 && ( $digest == "$display_client  -" || $digest == "$speed_client  -" ) ) ]] ||
+               ( $i == 0 && ( $digest == "$compact_server  -" || $digest == "$previous_server  -" ) ) ||
+               ( $i == 2 && ( $uefi == 1 || $digest == "$previous_client  -" ||
+                 $digest == "$display_client  -" || $digest == "$speed_client  -" ) ) ]] ||
                 die "Unknown build or modified file $file" "Nieznana wersja lub zmieniony plik $file"
             changed=1
         fi
@@ -111,6 +148,11 @@ upgrade_lab() (
         cp -p "${files[i]}" "$backup/${names[i]}"
         install -m "${modes[i]}" "$MIST_ASSET_DIR/${names[i]}" "${staged[i]}"
     done
+    if (( uefi )); then
+        cp -p "$uefi_dir/installed" "$backup/uefi-installed"
+        (cd "$tftp" && sha256sum -c "$backup/uefi-installed")
+        (cd "$tftp" && sha256sum vmlinuz-mist; cd "$boot_stage" && sha256sum "$initrd") >"$uefi_dir/installed.new"
+    fi
     stopped=1
     systemctl stop mist
     cp -p "$config" "$backup/config.json"
@@ -122,6 +164,7 @@ upgrade_lab() (
     for i in "${!files[@]}"; do
         mv -fT "${staged[i]}" "${files[i]}"
     done
+    if (( uefi )); then mv -fT "$uefi_dir/installed.new" "$uefi_dir/installed"; fi
     systemctl start mist
     for _ in {1..15}; do
         if systemctl is-active --quiet mist && lab_health "$LAB_TAG" 2>/dev/null; then

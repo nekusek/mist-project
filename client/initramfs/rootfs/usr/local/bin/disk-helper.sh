@@ -1,17 +1,62 @@
 #!/bin/bash
 
+# The server computes the same fingerprint from the registration inventory.
+# Device paths can change after a reboot. Require an exact, unique match.
+disk_identity() {
+    lsblk -bdJ -o SERIAL,MODEL,SIZE "$1" | jq -er '
+      .blockdevices[0] | def tidy: (. // "") | gsub("^\\s+|\\s+$";"");
+      if (.serial|tidy) == "" or .size <= 0 then error("missing disk identity")
+      else (.serial|tidy), (.model|tidy), .size end' | sha256sum | cut -d' ' -f1
+}
+
+fixed_disks() {
+    local dev type list attrs
+    list=$(lsblk -dnrpo NAME,TYPE) || return 1
+    while read -r dev type; do
+        [[ $type == disk && $dev =~ ^/dev/(sd[a-z]+|vd[a-z]+|nvme[0-9]+n[0-9]+)$ && -b $dev ]] || continue
+        attrs=$(lsblk -dnro RM,RO,TRAN "$dev") || return 1
+        [[ $attrs == "0 0" || $attrs == "0 0 "* ]] && [[ $attrs != "0 0 usb" ]] || continue
+        echo "$dev"
+    done <<< "$list"
+}
+
 select_primary_disk() {
+    local wanted=${1:-} dev list mounts id
     local -a candidates=()
-    local dev
+    list=$(fixed_disks) || { echo "Cannot enumerate disks" >&2; return 1; }
     while read -r dev; do
-        [[ $dev =~ ^/dev/(sd[a-z]+|vd[a-z]+|nvme[0-9]+n[0-9]+)$ && -b $dev ]] || continue
-        [[ $(lsblk -dnro RM "$dev") == 0 && $(lsblk -dnro RO "$dev") == 0 && $(lsblk -dnro TRAN "$dev") != usb ]] || continue
+        [[ -n $dev ]] || continue
+        if [[ -n $wanted ]]; then
+            id=$(disk_identity "$dev" 2>/dev/null) || continue
+            [[ $id == "$wanted" ]] || continue
+        fi
         candidates+=("$dev")
-    done < <(lsblk -dnrpo NAME,TYPE | awk '$2=="disk"{print $1}')
-    if ((${#candidates[@]} != 1)); then echo "Expected exactly one writable fixed disk" >&2; return 1; fi
+    done <<< "$list"
+    if ((${#candidates[@]} != 1)); then
+        if [[ -n $wanted ]]; then
+            echo "Selected disk missing, ineligible or ambiguous. Check the host disk settings." >&2
+        elif ((${#candidates[@]} > 1)); then
+            echo "Multiple fixed disks. Select a disk in the host settings." >&2
+        else
+            echo "No writable fixed disk detected." >&2
+        fi
+        return 1
+    fi
     dev=${candidates[0]}
-    if lsblk -nrpo MOUNTPOINT "$dev" | grep -q '[^[:space:]]'; then echo "Disk is mounted" >&2; return 1; fi
+    mounts=$(lsblk -nrpo MOUNTPOINT "$dev") || { echo "Cannot verify disk mounts" >&2; return 1; }
+    if [[ $mounts =~ [^[:space:]] ]]; then echo "Disk is mounted" >&2; return 1; fi
     echo "$dev"
+}
+
+# Keep the original error in the task and on the console, even under set -E.
+select_task_disk() {
+    local selected
+    if ! selected=$(select_primary_disk "${MIST_DISK_ID:-}" 2>&1); then
+        echo "$selected" >&2
+        report_progress failed 0 0 0 0 "$selected" || true
+        return 1
+    fi
+    echo "$selected"
 }
 
 part_dev() {

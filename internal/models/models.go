@@ -36,12 +36,18 @@ type HostNIC struct {
 }
 
 type Disk struct {
-	Name   string `json:"name"`
-	Model  string `json:"model"`
-	Serial string `json:"serial"`
-	Size   int64  `json:"size"`
+	ID        string `json:"id,omitempty"`
+	Removable bool   `json:"rm,omitempty"`
+	ReadOnly  bool   `json:"ro,omitempty"`
+	Transport string `json:"tran,omitempty"`
+	Name      string `json:"name"`
+	Model     string `json:"model"`
+	Serial    string `json:"serial"`
+	Size      int64  `json:"size"`
 }
 type Host struct {
+	CaptureDiskID   string     `json:"capture_disk_id"`
+	DeployDiskID    string     `json:"deploy_disk_id"`
 	BoardModel      string     `json:"board_model"`
 	Disks           []Disk     `json:"disks,omitempty"`
 	ID              int64      `json:"id"`
@@ -155,8 +161,9 @@ type MulticastSession struct {
 }
 
 type Task struct {
-	ReadyPartition int `json:"ready_partition"`
-	LinkSpeed      int `json:"link_speed_mbps"`
+	DiskID         string `json:"-"`
+	ReadyPartition int    `json:"ready_partition"`
+	LinkSpeed      int    `json:"link_speed_mbps"`
 
 	ID                 int64      `json:"id"`
 	Type               string     `json:"type"`

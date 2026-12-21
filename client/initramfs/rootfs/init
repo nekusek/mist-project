@@ -95,8 +95,10 @@ case "${MIST_TASK_TYPE}" in
         ;;
     capture|deploy|multicast_deploy)
         source /usr/local/bin/disk-helper.sh
-        if ticket=$(curl -H "X-Mist-Partition: $MIST_PARTITION" -fsS --max-time 15 -X POST -H "X-Mist-Task-Token: $MIST_TASK_TOKEN" "$MIST_SERVER/api/v1/agent/tasks/$MIST_TASK_ID/claim" | jq -er .token); then
-            export MIST_TASK_TOKEN="$ticket"
+        if claim=$(curl -H "X-Mist-Disk-Selection: 1" -H "X-Mist-Partition: $MIST_PARTITION" -fsS --max-time 15 -X POST -H "X-Mist-Task-Token: $MIST_TASK_TOKEN" "$MIST_SERVER/api/v1/agent/tasks/$MIST_TASK_ID/claim") &&
+            ticket=$(jq -er --arg kind "$MIST_TASK_TYPE" 'select((.task_type // $kind) == $kind) | .token | strings | select(length>0)' <<< "$claim") &&
+            disk_id=$(jq -er 'if has("task_type") then .disk_id else "" end | strings | select(test("^([0-9a-f]{64})?$"))' <<< "$claim"); then
+            export MIST_TASK_TOKEN="$ticket" MIST_DISK_ID="$disk_id"
             job=deploy
             [[ $MIST_TASK_TYPE == capture ]] && job=capture
             setsid "/usr/local/bin/task-$job.sh" &
@@ -126,7 +128,12 @@ if [ "${RC}" -ne 0 ] || [ "${MIST_DEBUG}" = "1" ]; then
     if [ "${MIST_DEBUG}" = "1" ]; then
         exec /bin/bash
     fi
-    sleep 10
+    if [[ $MIST_TASK_TYPE == capture || $MIST_TASK_TYPE == *deploy ]]; then
+        echo "Press Enter to reboot, or wait 120 seconds."
+        read -rt 120 _ || true
+    else
+        sleep 10
+    fi
 fi
 
 sync

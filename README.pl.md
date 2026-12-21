@@ -65,7 +65,7 @@ Jeśli chcesz najpierw przejrzeć ustawienia bez wprowadzania zmian, przed insta
 
 ## Zgodność i dokumentacja
 
-Serwer napisany w Go zawiera panel w React i korzysta z bazy SQLite. Klient x86-64 uruchamia Linuksa 6.12 LTS przez iPXE. Na stanowisku powinien być widoczny jeden dysk stały z możliwością zapisu. Mist nie obsługuje zmniejszania partycji ani mapowania wielu dysków.
+Serwer napisany w Go zawiera panel w React i korzysta z bazy SQLite. Klient x86-64 uruchamia Linuksa 6.12 LTS przez iPXE. Tryb automatyczny wymaga jednego zapisywalnego dysku stałego. Serwer z gałęzi `main` umożliwia [osobny wybór źródła i celu](deploy/docs/operations-pl.md#wybór-dysków) dla każdego komputera. Jedno zadanie obejmuje jeden dysk lub partycję. Mist nie zmniejsza partycji.
 
 W QEMU sprawdzono przywracanie partycji ext4 oraz multicast z dwoma odbiorcami. Przed wdrożeniem na całą salę przetestuj własny sprzęt, obrazy i konfigurację przełącznika.
 

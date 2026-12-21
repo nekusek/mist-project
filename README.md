@@ -65,7 +65,7 @@ To preview the configuration without making changes, run `bash install.sh --plan
 
 ## Compatibility and documentation
 
-Mist runs a Go server with an embedded React console and a SQLite database. The x86-64 client boots through iPXE into Linux 6.12 LTS. It expects one writable fixed disk. Disk shrinking and multi-disk mapping are unsupported.
+Mist runs a Go server with an embedded React console and a SQLite database. The x86-64 client boots through iPXE into Linux 6.12 LTS. Automatic selection requires one writable fixed disk. The server on `main` supports [separate capture and deployment disks](deploy/docs/operations-en.md#disk-selection) per computer. Each job images one disk or partition. Shrinking is unsupported.
 
 Lab tests covered ext4 restores and a two-receiver multicast session in QEMU. Test your own hardware, images and switch configuration before deploying to a class.
 

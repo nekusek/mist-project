@@ -25,7 +25,9 @@ export interface HostNIC {
 
 export interface Host {
   board_model:string;
-  disks?:{name:string;model:string;serial:string;size:number}[];
+  disks?: { id?: string; name: string; model: string; serial: string; size: number }[];
+  capture_disk_id?: string;
+  deploy_disk_id?: string;
   id: number;
   name: string;
   room_id: number | null;

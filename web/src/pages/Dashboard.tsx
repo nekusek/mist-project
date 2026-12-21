@@ -1,3 +1,4 @@
+import { TaskError } from "../components/TaskError";
 import {
   ArrowDownToLine,
   ArrowRight,
@@ -142,6 +143,7 @@ export function Dashboard({
                       <span className={"badge " + statusColor(t.status)}>
                         {t.status === "active" ? Math.round(t.progress_percent) + "%" : tr(t.status)}
                       </span>
+                      <TaskError task={t} />
                     </td>
                   </tr>
                 ))}

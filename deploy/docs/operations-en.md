@@ -81,7 +81,7 @@ bash scripts/pxe-uefi.sh
 
 The script copies the running kernel from `/boot`, adds selected matching drivers to the Mist initramfs and backs up the original pair in `/var/backups/mist-pxe-uefi`. The server OS, Mist service, DHCP and iPXE configuration stay unchanged. Boot one workstation without queued jobs, choose **Quick host registration**, look for **Registration successful** and check its MAC in the web console. If it stalls, record the last line and stage (kernel download, device detection, DHCP, inventory or registration request). Check disk and NIC detection before imaging.
 
-Run `bash scripts/pxe-uefi.sh --restore` to roll back and before upgrading Mist. The PXE kernel copy does not track Debian security updates automatically. After rebooting the server into a newer kernel, restore the original pair and run the procedure again.
+Run `bash scripts/pxe-uefi.sh --restore` to roll back. The updater on `main` preserves a verified UEFI installation. The PXE kernel copy does not track Debian security updates automatically. After rebooting the server into a newer kernel, restore the original pair and run the procedure again.
 
 ### Local Windows boot from NVMe
 
@@ -163,3 +163,18 @@ CI builds the console and server and checks scripts and OS detection. The releas
 ## License
 
 Mist remains licensed under the [GNU General Public License v3.0](../../LICENSE). Keep the original copyright notices and the licenses for Go and npm dependencies, Linux, iPXE, Alpine packages, udpcast, Partclone and firmware. Binary redistribution requires checking source and firmware obligations for the exact build.
+
+## Disk selection
+
+The `lab-6bd66fd` server predates these settings. Build from `main` or use the separate `lab-disks` server package if available. Copy the package to `/tmp` on the server. Once jobs and PXE boots have finished, run these commands as root from the checkout.
+
+```bash
+git pull --ff-only
+bash install.sh --update /tmp/mist-disks-amd64.gz
+```
+
+The installer downloads the base client package, checks hashes, backs up the files and database, and restarts Mist. It preserves the verified kernel and drivers from `pxe-uefi.sh`. Reload the console.
+
+In **Computers → Edit Workstation → Imaging disks**, choose the capture source and deployment target. They can be the same disk. Verify the model, capacity and serial number. **Deployment overwrites data on the selected target.** Save before queuing a job. Each group or multicast receiver uses its own target.
+
+Automatic selection requires exactly one writable fixed disk. Use Quick host registration in PXE to refresh missing inventory. Explicit selection requires a unique combination of serial number, model and capacity. After replacing a disk, register again and select the replacement. If the selected disk is missing or ambiguous, the client stops. Check Tasks for the failure reason.

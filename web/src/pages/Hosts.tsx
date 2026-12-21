@@ -1,3 +1,4 @@
+import { HostDisks, diskLabel } from "../components/HostDisks";
 import { tr } from "../i18n";
 import { useEffect, useState } from "react";
 import {
@@ -204,6 +205,8 @@ export function Hosts({
         hostname_changer: hostnameChanger,
       };
       if (editing) {
+        payload.capture_disk_id = editing.capture_disk_id ?? "";
+        payload.deploy_disk_id = editing.deploy_disk_id ?? "";
         const upd = await api.updateHost(editing.id, payload);
         if (inspecting?.id === upd.id) setInspecting(upd);
         onNotify(tr('Host "{0}" updated', name));
@@ -214,7 +217,7 @@ export function Hosts({
       setModalOpen(false);
       onRefresh();
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : tr("Failed to save host"), "error");
+      onNotify(err instanceof Error ? tr(err.message) : tr("Failed to save host"), "error");
     }
   };
 
@@ -224,6 +227,15 @@ export function Hosts({
     intent === "deploy" || intent === "capture" || intent === "multicast" ? intent : null,
   );
   const openTask = (host: Host, mode: "deploy" | "capture") => {
+    const disks = host.disks ?? [];
+    const selected = host[`${mode}_disk_id`];
+    if (selected ? !disks.some((disk) => disk.id === selected) : disks.filter((disk) => disk.id).length > 1) {
+      setPicker(null);
+      setInspecting(null);
+      openEdit(host);
+      onNotify(tr("Select the disk, save the computer, then start the task again."), "error");
+      return;
+    }
     const options = mode === "deploy" ? deployable : writable;
     const defaultImg = options.find((i) => i.id === host.image_id)?.id;
     setTaskImageID(defaultImg ? String(defaultImg) : "");
@@ -542,6 +554,7 @@ export function Hosts({
                       <Upload className="w-4 h-4" /> {tr("Capture")}{" "}
                     </button>
                     <button
+                      title={tr("Edit Workstation")}
                       onClick={() => openEdit(h)}
                       className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 cursor-pointer"
                     >
@@ -876,6 +889,8 @@ export function Hosts({
                   [tr("Manufacturer"), inspecting.manufacturer || "—"],
                   [tr("Product"), inspecting.product_name || "—"],
                   [tr("Motherboard"), inspecting.board_model || "—"],
+                  [tr("Capture source"), diskLabel(inspecting, "capture")],
+                  [tr("Deployment target"), diskLabel(inspecting, "deploy")],
                   ...(inspecting.disks ?? []).map((d) => [
                     d.name,
                     [d.model, d.serial, formatBytes(d.size)].filter(Boolean).join(" · "),
@@ -1111,8 +1126,6 @@ export function Hosts({
                 <option value="bios">Legacy BIOS (undionly.kpxe)</option>
               </select>
             </div>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium mb-1">{tr("Assigned Image")}</label>
               <select
@@ -1129,6 +1142,9 @@ export function Hosts({
                 ))}
               </select>
             </div>
+          </div>
+          {editing && <HostDisks host={editing} onChange={setEditing} />}
+          <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium mb-1">{tr("Asset Tag")}</label>
               <input
@@ -1138,15 +1154,15 @@ export function Hosts({
                 className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
               />
             </div>
-          </div>
-          <div>
-            <label className="block text-xs font-medium mb-1">{tr("Notes")}</label>
-            <input
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder={tr("Row 1, Desk 3")}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-            />
+            <div>
+              <label className="block text-xs font-medium mb-1">{tr("Notes")}</label>
+              <input
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder={tr("Row 1, Desk 3")}
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
+              />
+            </div>
           </div>
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2.5">
             <label className="flex items-center gap-2 text-xs font-medium">
@@ -1239,6 +1255,12 @@ export function Hosts({
         onClose={() => setTaskModal(null)}
       >
         <form onSubmit={submitTask} className="space-y-3">
+          {taskModal && (
+            <div className="text-sm break-words">
+              <strong className="block">{taskModal.mode === "capture" ? tr("Capture source") : tr("Deployment target")}</strong>
+              {diskLabel(taskModal.host, taskModal.mode)}
+            </div>
+          )}
           <div>
             <label className="flex items-center gap-2 text-sm mb-3">
               <input type="checkbox" required />

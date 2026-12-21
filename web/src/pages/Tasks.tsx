@@ -1,3 +1,4 @@
+import { TaskError } from "../components/TaskError";
 import { tr } from "../i18n";
 import { NetworkCheck, ReceiverStatus } from "../components/MulticastStatus";
 import { useState } from "react";
@@ -184,6 +185,7 @@ export function Tasks({ tasks, multicasts, onRefresh, onNotify }: Props) {
                     <span className={`text-xs px-2 py-0.5 rounded-full border ${statusColor(t.status)}`}>
                       {tr(t.status)}
                     </span>
+                    <TaskError task={t} />
                   </td>
                   <td className="px-4 py-3 text-right">
                     {(t.status === "pending" || t.status === "active") && (

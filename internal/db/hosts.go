@@ -14,7 +14,7 @@ const hostSelectCols = `
 	h.image_id, h.arch, h.boot_mode, h.manufacturer, h.product_name, h.serial_number,
 	h.cpu_model, h.ram_bytes, h.disk_model, h.disk_size_bytes,
 	h.notes, h.asset_tag, h.enabled, h.ad_join, h.ad_domain, h.ad_ou, h.hostname_changer,
-	h.last_seen_at, h.created_at, h.updated_at,h.board_model,h.disks_json
+	h.last_seen_at, h.created_at, h.updated_at,h.board_model,h.disks_json,h.capture_disk_id,h.deploy_disk_id
 `
 
 func (s *Store) ListHosts(roomID *int64) ([]models.Host, error) {
@@ -138,17 +138,43 @@ func (s *Store) UpdateHost(id int64, h *models.Host) (*models.Host, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
+	// Validate against stored registration data, never the PUT body.
+	var raw, capture, deploy string
+	if err = tx.QueryRow("SELECT disks_json,capture_disk_id,deploy_disk_id FROM hosts WHERE id=?", id).Scan(&raw, &capture, &deploy); err != nil {
+		return nil, err
+	}
+	if h.CaptureDiskID != capture || h.DeployDiskID != deploy {
+		var disks []models.Disk
+		if err = json.Unmarshal([]byte(raw), &disks); err != nil {
+			return nil, err
+		}
+		identifyDisks(disks)
+		valid := map[string]bool{"": true}
+		for _, d := range disks {
+			valid[d.ID] = true
+		}
+		if (capture != h.CaptureDiskID && !valid[h.CaptureDiskID]) || (deploy != h.DeployDiskID && !valid[h.DeployDiskID]) {
+			return nil, errors.New("disk missing or ambiguous, refresh the computer inventory")
+		}
+		var busy bool
+		if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM tasks WHERE host_id=? AND status IN ('pending','active'))", id).Scan(&busy); err != nil {
+			return nil, err
+		}
+		if busy {
+			return nil, errors.New("finish or cancel queued tasks before changing disks")
+		}
+	}
 	_, err = tx.Exec(`
 		UPDATE hosts
 		SET name = ?, room_id = ?, primary_mac = ?, ip_address = ?, image_id = ?, arch = ?, boot_mode = ?,
 		    manufacturer = ?, product_name = ?, serial_number = ?, cpu_model = ?, ram_bytes = ?,
-		    disk_model = ?, disk_size_bytes = ?,
+		    disk_model = ?, disk_size_bytes = ?, capture_disk_id = ?, deploy_disk_id = ?,
 		    notes = ?, asset_tag = ?, enabled = ?, ad_join = ?, ad_domain = ?, ad_ou = ?, hostname_changer = ?,
 		    updated_at = CURRENT_TIMESTAMP
 		WHERE id = ?
 	`, h.Name, h.RoomID, mac, h.IPAddress, h.ImageID, h.Arch, h.BootMode,
 		h.Manufacturer, h.ProductName, h.SerialNumber, h.CPUModel, h.RAMBytes,
-		h.DiskModel, h.DiskSizeBytes,
+		h.DiskModel, h.DiskSizeBytes, h.CaptureDiskID, h.DeployDiskID,
 		h.Notes, h.AssetTag, boolToInt(h.Enabled), boolToInt(h.ADJoin), h.ADDomain, h.ADOU, boolToInt(h.HostnameChanger), id)
 	if err != nil {
 		return nil, err
@@ -300,7 +326,7 @@ func scanHost(rs rowScanner) (*models.Host, error) {
 		&imageID, &h.Arch, &h.BootMode, &h.Manufacturer, &h.ProductName, &h.SerialNumber,
 		&h.CPUModel, &h.RAMBytes, &h.DiskModel, &h.DiskSizeBytes,
 		&h.Notes, &h.AssetTag, &enabled, &adJoin, &h.ADDomain, &h.ADOU, &hostChanger,
-		&lastSeen, &h.CreatedAt, &h.UpdatedAt, &h.BoardModel, &disks,
+		&lastSeen, &h.CreatedAt, &h.UpdatedAt, &h.BoardModel, &disks, &h.CaptureDiskID, &h.DeployDiskID,
 	)
 	if err != nil {
 		return nil, err
@@ -308,6 +334,7 @@ func scanHost(rs rowScanner) (*models.Host, error) {
 	if err := json.Unmarshal([]byte(disks), &h.Disks); err != nil {
 		return nil, err
 	}
+	identifyDisks(h.Disks)
 	h.Enabled = enabled == 1
 	h.ADJoin = adJoin == 1
 	h.HostnameChanger = hostChanger == 1

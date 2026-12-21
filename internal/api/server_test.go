@@ -43,6 +43,7 @@ func TestBootAndTaskPermissions(t *testing.T) {
 	s := NewServer(cfg, store, st, mc, hub, updater.New("", "dev"), "dev")
 	router := s.Router()
 	var cookie *http.Cookie
+	diskSelection := false
 	call := func(method, path, data, token string, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		req := httptest.NewRequest(method, "http://mist.test/api/v1/"+path, strings.NewReader(data))
@@ -50,6 +51,9 @@ func TestBootAndTaskPermissions(t *testing.T) {
 			req.AddCookie(cookie)
 		}
 		req.Header.Set("Content-Type", "application/json")
+		if diskSelection {
+			req.Header.Set("X-Mist-Disk-Selection", "1")
+		}
 		req.Header.Set("X-Mist-Task-Token", token)
 		req.Header.Set("X-Mist-Agent-Token", token)
 		w := httptest.NewRecorder()
@@ -126,13 +130,27 @@ func TestBootAndTaskPermissions(t *testing.T) {
 	must(os.WriteFile(marker, []byte("lab\n"), 0600))
 	img, err := store.CreateImage(&models.Image{Name: "disk", Volume: "lab"})
 	must(err)
+	must(store.UpdateHostInventory(hosts[0].ID, "", "", "", "", "", "", "", 0, "", 0, nil, "", []models.Disk{{Name: "nvme0n1", Serial: "drive1", Size: 512}}))
+	host, err := store.GetHost(hosts[0].ID)
+	must(err)
+	host.CaptureDiskID = host.Disks[0].ID
+	_, err = store.UpdateHost(host.ID, host)
+	must(err)
 	task, err := store.CreateTask("capture", hosts[0].ID, nil, img.ID, nil)
 	must(err)
 	path := fmt.Sprintf("agent/tasks/%d/", task.ID)
 	claim := s.grant("claim", mac, task.ID)
 	call("POST", path+"claim", "", match[1], 401)
-	var v struct{ Token string }
+	call("POST", path+"claim", "", claim, 409)
+	diskSelection = true
+	var v struct {
+		Token  string
+		DiskID string `json:"disk_id"`
+	}
 	must(json.Unmarshal(call("POST", path+"claim", "", claim, 200).Body.Bytes(), &v))
+	if v.DiskID == "" || v.DiskID != host.CaptureDiskID {
+		t.Fatal("claim omitted the selected source")
+	}
 	call("POST", path+"claim", "", claim, 409)
 	call("GET", "stream/manifest/disk", "", v.Token, 401)
 	call("PUT", "stream/capture/wrong/p1.partclone.zst", "test", v.Token, 401)

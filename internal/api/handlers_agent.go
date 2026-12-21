@@ -624,13 +624,17 @@ func (s *Server) handleClaim(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 409, "Incompatible client or partition scope")
 		return
 	}
+	if pending.DiskID != "" && r.Header.Get("X-Mist-Disk-Selection") != "1" {
+		writeError(w, 409, "Update the PXE client to use the selected disk")
+		return
+	}
 	t, err := s.store.Claim(id, h.ID)
 	if err != nil {
 		writeError(w, 409, "Task unavailable or concurrency limit reached")
 		return
 	}
 	s.hub.Broadcast("task_update", t)
-	writeJSON(w, 200, map[string]string{"token": t.Token})
+	writeJSON(w, 200, map[string]string{"token": t.Token, "disk_id": t.DiskID, "task_type": t.Type})
 }
 func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	id, _ := parseIDParam(r, "id")
