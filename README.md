@@ -13,7 +13,7 @@
   <a href="README.pl.md"><strong>Polski</strong></a> &nbsp; · &nbsp;
   <a href="#quick-start">Quick start</a> &nbsp; · &nbsp;
   <a href="deploy/docs/operations-en.md">Operator guide</a> &nbsp; · &nbsp;
-  <a href="https://github.com/nekusek/mist-project/releases/tag/lab-a5dcb3b">Lab release</a>
+  <a href="https://github.com/nekusek/mist-project/releases/tag/lab-719f270">Lab release</a>
 </p>
 
 <picture>
@@ -47,7 +47,7 @@ On a registered PC, choose **Deploy image**, enter the separate PXE password and
 > [!WARNING]
 > This is a lab build. Start on an isolated VLAN with a spare PC and separate backups. Default HTTP and multicast traffic is unencrypted.
 
-Use a fresh **Debian 13 amd64** server with systemd, a stable IPv4 address, Git and internet access. The installer downloads the [prebuilt server, console and PXE client](https://github.com/nekusek/mist-project/releases/tag/lab-a5dcb3b) and checks their SHA-256 hashes.
+Use a fresh **Debian 13 amd64** server with systemd, a stable IPv4 address, Git and internet access. The installer downloads the [prebuilt server, console and PXE client](https://github.com/nekusek/mist-project/releases/tag/lab-719f270) and checks their SHA-256 hashes.
 
 ```bash
 git clone --branch main https://github.com/nekusek/mist-project.git
