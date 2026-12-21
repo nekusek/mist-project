@@ -36,7 +36,7 @@
 <details>
 <summary><strong>Zobacz menu PXE i sposób przywracania obrazu przy stanowisku</strong></summary>
 
-<p align="center"><img src="deploy/docs/screens/pxe-menu.png" width="560" alt="Menu startowe Mist z opcjami uruchomienia z dysku, przywrócenia obrazu i przechwycenia obrazu"></p>
+<p align="center"><img src="deploy/docs/screens/pxe-menu.png" width="560" alt="Menu UEFI Mist z opcjami Windows, Ubuntu, przywracania obrazu i rejestracji"></p>
 
 Na zarejestrowanym komputerze wybierz **Deploy image**, wpisz osobne hasło PXE i naciśnij <kbd>Ctrl</kbd> + <kbd>X</kbd>. Wybierz obraz i sprawdź cel przed zatwierdzeniem. **Przywrócenie nadpisuje wybrany dysk lub partycję.** Zadania zatwierdzone w panelu mogą wykonać się bez obecności administratora.
 

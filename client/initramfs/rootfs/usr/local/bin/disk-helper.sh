@@ -9,6 +9,48 @@ disk_identity() {
       else (.serial|tidy), (.model|tidy), .size end' | sha256sum | cut -d' ' -f1
 }
 
+# Read the ESP directory without mounting the volume or changing it. The
+# Debian compatibility kernel may not have the FAT codepage modules.
+efi_loaders() {
+    local rc=0 found
+    found=$(LC_ALL=C timeout 6 fsck.fat -n -l "$1" 2>/dev/null | awk '
+        { path=tolower($0); sub(/ \([^)]*\)$/, "", path) }
+        path=="checking file /efi/microsoft/boot/bootmgfw.efi" { print "windows" }
+        path=="checking file /efi/ubuntu/shimx64.efi" { print "shim" }
+        path=="checking file /efi/ubuntu/grubx64.efi" { print "grub" }
+    ') || rc=$?
+    # A dirty FAT can return 1 even when the directory was readable.
+    if ((rc != 0)) && [[ $rc != 1 || -z $found ]]; then return 1; fi
+    printf '%s\n' "$found"
+}
+
+disk_inventory() {
+    local disks dev parttype fs flags result part disk
+    disks=$(lsblk -bdJ -o NAME,MODEL,SERIAL,SIZE,TYPE,RM,RO,TRAN |
+        jq '[.blockdevices[]|select(.type=="disk")|del(.type)]') || return 1
+    while read -r disk; do
+        [[ $disk =~ ^(sd[a-z]+|vd[a-z]+|nvme[0-9]+n[0-9]+)$ ]] || continue
+        dev=/dev/$disk
+        part=$(lsblk -nrpo NAME,PARTTYPE,FSTYPE "$dev" 2>/dev/null) || continue
+        result=""
+        while read -r dev parttype fs; do
+            case ${parttype,,} in
+                c12a7328-f81f-11d2-ba4b-00a0c93ec93b|0xef|ef) ;;
+                *) continue ;;
+            esac
+            [[ $fs == vfat && -b $dev ]] || continue
+            flags=$(efi_loaders "$dev") || { result=unknown; break; }
+            result+=" $flags"
+        done <<< "$part"
+        [[ $result != unknown ]] || continue
+        disks=$(jq --arg disk "$disk" --arg flags "$result" '
+            (.[] | select(.name==$disk) | .efi) = {
+              windows: ($flags|contains("windows")), shim: ($flags|contains("shim")), grub: ($flags|contains("grub"))
+            }' <<< "$disks") || return 1
+    done < <(jq -r '.[]|select(.rm!=true and .tran!="usb")|.name' <<< "$disks")
+    printf '%s\n' "$disks"
+}
+
 fixed_disks() {
     local dev type list attrs
     list=$(lsblk -dnrpo NAME,TYPE) || return 1

@@ -132,7 +132,7 @@ W instalacji korzystającej z odrębnego szkolnego dnsmasq przejrzyj wygenerowan
 
 ## Krótkie menu PXE i wdrażanie grupowe
 
-Zarejestrowany komputer bez zleconego zadania domyślnie pokazuje **Boot from local disk**, **Deploy image** i **Capture image**. Nowy komputer ma też opcję szybkiej rejestracji. Hasło wpisujesz po wybraniu operacji. Po upływie czasu oczekiwania komputer uruchamia się z dysku. Aby przywrócić diagnostykę i ręczne dołączenie do sesji multicast, zaznacz **Menu PXE → Menu rozszerzone** i zapisz ustawienia. Własne tło PNG zastępuje domyślne tło z logo Mist.
+Na UEFI x64 domyślne menu obejmuje rozruch systemu, **Deploy image** i **Quick host registration**. W **Menu PXE** możesz włączyć **Capture image**. Hasło wpisujesz po wybraniu operacji. Po upływie czasu oczekiwania komputer uruchamia się z dysku. Aby przywrócić diagnostykę i ręczne dołączenie do sesji multicast, zaznacz **Menu PXE → Menu rozszerzone** i zapisz ustawienia. Własne tło PNG zastępuje domyślne tło z logo Mist.
 
 1. W zakładce **Komputery** zaznacz komputery, kliknij **Nowa grupa**, podaj nazwę i wybierz **Zapisz grupę**. Komputer może należeć do kilku grup. Usunięcie grupy pozostawia komputery i ich zadania.
 2. Wybierz grupę na liście. Sprawdź filtr wyszukiwania. Przyciski **Wdróż na grupie** i **Multicast** obejmują tylko aktywne komputery pasujące do filtra. Dla pojedynczego komputera kliknij **Wdróż** w jego wierszu.
@@ -153,9 +153,16 @@ Skrypt kopiuje bieżące jądro z `/boot`, wybiera sterowniki z pasującego kata
 
 Polecenie `bash scripts/pxe-uefi.sh --restore` cofa zmianę. Aktualizator z gałęzi `main` zachowuje zweryfikowany zestaw UEFI. Kopia jądra PXE nie aktualizuje się sama po aktualizacji Debiana. Aby zastosować nowsze jądro, po restarcie serwera przywróć oryginały i powtórz procedurę.
 
-### Windows na NVMe po wybraniu rozruchu lokalnego
+### Windows i Ubuntu na UEFI x64
 
-Na UEFI x64 opcja **Boot from local disk** oraz odliczanie z wybraną domyślną opcją lokalną wyszukują pierwszy dostępny plik `\EFI\Microsoft\Boot\bootmgfw.efi` na dyskach widocznych dla UEFI. Jeśli rozruch się nie uda, sterowanie wraca do firmware. W trybie BIOS Mist nadal wybiera dysk `0x80`. Na stacjach z kilkoma systemami ta opcja preferuje Windows. Na czas próby odłącz zbędne nośniki rozruchowe.
+Po aktualizacji uruchom **Quick host registration** z menu PXE na każdym stanowisku, aby odświeżyć wykrywanie. Mist odczytuje katalogi na partycjach EFI dysków wewnętrznych bez zapisywania zmian. W panelu **Komputery → Edytuj komputer → Rozruch UEFI** wybierz domyślny system i zapisz ustawienia. Wybór obowiązuje przy starcie z PXE, gdy domyślną akcją jest rozruch lokalny. Zadania z kolejki zachowują pierwszeństwo.
+
+Na komputerze z dwoma systemami tryb automatyczny uruchamia Windows. Jeśli wykryto wyłącznie Ubuntu, uruchamia Ubuntu. Bez danych o programach rozruchowych menu udostępnia obie opcje. Klawisze strzałek i Enter pozwalają wybrać system jednorazowo. Domyślne odliczanie trwa 5 sekund. Ustawiony wcześniej czas pozostaje bez zmian.
+
+* **Boot Windows 11** uruchamia `\EFI\Microsoft\Boot\bootmgfw.efi`.
+* **Boot Ubuntu Desktop** uruchamia `\EFI\ubuntu\shimx64.efi`. W razie niepowodzenia próbuje `\EFI\ubuntu\grubx64.efi`. Dalszym startem zarządza lokalny GRUB.
+
+Nazwy opisują typową konfigurację pracowni. Pliki EFI nie potwierdzają wersji ani edycji systemu i mogą pozostać po jego usunięciu. iPXE wyszukuje pierwszy pasujący plik na dyskach widocznych dla UEFI. Odłącz zbędne nośniki rozruchowe. Ustawienie nie zmienia kolejności startowej w firmware ani konfiguracji GRUB. Przy braku programu rozruchowego menu wraca bez odliczania. W trybie BIOS Mist nadal wybiera dysk `0x80`.
 
 Jeśli DHCP wskazuje już `snponly-usb.efi`, także na serwerze `lab-6bd66fd` wystarczy zaktualizować ten plik. Wykonaj poniższe polecenia jako root z katalogu repozytorium, gdy inne stacje nie pobierają pliku. Zmiana dotyczy wszystkich stacji używających tej nazwy. Ustawienia DHCP, jądro klienta oraz initramfs pozostają bez zmian.
 

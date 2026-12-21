@@ -1,3 +1,4 @@
+import { LocalBoot, bootSummary } from "../components/LocalBoot";
 import { HostDisks, diskLabel } from "../components/HostDisks";
 import { tr } from "../i18n";
 import { useEffect, useState } from "react";
@@ -205,6 +206,7 @@ export function Hosts({
         hostname_changer: hostnameChanger,
       };
       if (editing) {
+        payload.local_boot = editing.local_boot ?? "";
         payload.capture_disk_id = editing.capture_disk_id ?? "";
         payload.deploy_disk_id = editing.deploy_disk_id ?? "";
         const upd = await api.updateHost(editing.id, payload);
@@ -511,6 +513,7 @@ export function Hosts({
                 </td>
                 <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-400">
                   <div>{h.product_name || "—"}</div>
+                  {h.boot_mode === "uefi" && <div className="font-medium">{bootSummary(h)}</div>}
                   <div>{h.disk_model ? `${h.disk_model} (${formatBytes(h.disk_size_bytes)})` : "—"}</div>
                 </td>
                 <td className="px-4 py-3 text-xs">
@@ -889,6 +892,7 @@ export function Hosts({
                   [tr("Manufacturer"), inspecting.manufacturer || "—"],
                   [tr("Product"), inspecting.product_name || "—"],
                   [tr("Motherboard"), inspecting.board_model || "—"],
+                  ...(inspecting.boot_mode === "uefi" ? [[tr("UEFI boot"), bootSummary(inspecting)]] : []),
                   [tr("Capture source"), diskLabel(inspecting, "capture")],
                   [tr("Deployment target"), diskLabel(inspecting, "deploy")],
                   ...(inspecting.disks ?? []).map((d) => [
@@ -1143,6 +1147,7 @@ export function Hosts({
               </select>
             </div>
           </div>
+          {editing && bootMode === "uefi" && <LocalBoot host={editing} onChange={setEditing} />}
           {editing && <HostDisks host={editing} onChange={setEditing} />}
           <div className="grid grid-cols-2 gap-3">
             <div>

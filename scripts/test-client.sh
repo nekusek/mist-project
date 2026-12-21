@@ -3,6 +3,23 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source client/initramfs/rootfs/usr/local/bin/disk-helper.sh
+# Exercise the read-only FAT listing format used by the Alpine client.
+(
+    timeout() {
+        [[ $* == '6 fsck.fat -n -l /dev/test' ]] || return 2
+        cat <<'LIST'
+Checking file /EFI/Microsoft (MICROS~1)
+Checking file /EFI/Microsoft/Boot/BOOTMGFW.EFI
+Checking file /EFI/ubuntu/shimx64.efi (SHIMX64.EFI)
+Checking file /EFI/UBUNTU/GRUBX64.EFI
+Checking file /EFI/backup/ubuntu/shimx64.efi
+Checking file /EFI/Microsoft/Boot/bootmgfw.efi.old
+LIST
+    }
+    [[ $(efi_loaders /dev/test) == $'windows\nshim\ngrub' ]]
+    timeout() { return 124; }
+    if efi_loaders /dev/test; then exit 1; fi
+)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 

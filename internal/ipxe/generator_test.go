@@ -140,7 +140,7 @@ func TestLocalBoot(t *testing.T) {
 	for _, extended := range []bool{false, true} {
 		s := RenderScript(BootContext{PXE: models.PXESettings{Extended: extended}})
 		for _, want := range []string{
-			"choose --default local --timeout 8000 selected || goto local\ngoto ${selected}",
+			"choose --default local --timeout 5000 selected || goto local\ngoto ${selected}",
 			":local\niseq ${platform} efi && goto local_efi ||\nsanboot --no-describe --drive 0x80 || exit 0\nexit 0",
 			":local_efi\nclear selected ||\niseq ${buildarch} x86_64 || exit 0",
 			`sanboot --no-describe --drive 0 --filename \EFI\Microsoft\Boot\bootmgfw.efi || exit 0` + "\nexit 0",
@@ -166,5 +166,56 @@ func TestUSBBootloaderMatchesLegacyMenu(t *testing.T) {
 	}
 	if !bytes.Contains(chain, []byte(`iseq ${platform}/${buildarch}/${selected} efi/x86_64/local || exit 0`)) {
 		t.Fatal("only local selections on x64 UEFI should trigger the compatibility path")
+	}
+}
+
+func TestUEFILocalSystems(t *testing.T) {
+	host := &models.Host{Name: "school", BootMode: "uefi", Arch: "x86_64"}
+	ctx := BootContext{Host: host, PXE: models.PXESettings{ShowQuickImage: true}}
+	check := func(windows, ubuntu bool, def string) {
+		t.Helper()
+		s := RenderScript(ctx)
+		if strings.Contains(s, "item windows  Boot Windows 11") != windows ||
+			strings.Contains(s, "item ubuntu  Boot Ubuntu Desktop") != ubuntu ||
+			!strings.Contains(s, "choose --default "+def+" --timeout 5000 selected") {
+			t.Fatal(s)
+		}
+	}
+	check(true, true, "windows")
+	host.Disks = []models.Disk{{EFI: &models.EFILoaders{Windows: true}}, {EFI: &models.EFILoaders{Shim: true}, Transport: "usb"}}
+	check(true, false, "windows")
+	host.Disks[1].Transport = "nvme"
+	check(true, true, "windows")
+	host.LocalBoot = "ubuntu"
+	check(true, true, "ubuntu")
+	s := RenderScript(ctx)
+	for _, fragment := range []string{
+		":local\ngoto ubuntu", ":ubuntu\nclear selected",
+		`\EFI\ubuntu\shimx64.efi || goto ubuntu_grub`, `\EFI\ubuntu\grubx64.efi || goto boot_failed`,
+		"set mist_boot_failed 1", ":retry_local\nchoose --default ubuntu selected",
+		"item menu_deploy  Deploy image", "item quickreg  Quick host registration",
+	} {
+		if !strings.Contains(s, fragment) {
+			t.Fatalf("missing %s in %s", fragment, s)
+		}
+	}
+	host.LocalBoot = ""
+	host.Disks[0].EFI = nil
+	host.Disks[1].EFI = &models.EFILoaders{GRUB: true}
+	check(false, true, "ubuntu")
+	ctx.PXE.Extended = true
+	ctx.PXE.DefaultItem = "quickreg"
+	check(false, true, "quickreg")
+	ctx.PXE.Extended = false
+	ctx.BootMode = "pcbios"
+	check(false, false, "local")
+	ctx.BootMode = "efi"
+	ctx.Arch = "arm64"
+	check(false, false, "local")
+	ctx.Arch = "x86_64"
+	ctx.Task = &models.Task{Type: "capture", Token: "ticket"}
+	ctx.Image = &models.Image{Slug: "test"}
+	if s := RenderScript(ctx); strings.Contains(s, "sanboot") || !strings.Contains(s, "mist_task_type=capture") {
+		t.Fatal(s)
 	}
 }

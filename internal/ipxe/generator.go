@@ -120,13 +120,50 @@ func ValidSettings(p models.PXESettings) bool {
 	return true
 }
 
+// Keep the two OS entries together in the existing "local" order slot.
+// Older clients have no EFI inventory. Offer both paths until registration
+// records which loaders exist. The running firmware takes precedence.
+func localSystems(ctx BootContext) (windows, ubuntu bool, preferred string) {
+	mode, arch := ctx.BootMode, ctx.Arch
+	if ctx.Host != nil {
+		if mode == "" {
+			mode = ctx.Host.BootMode
+		}
+		if arch == "" {
+			arch = ctx.Host.Arch
+		}
+	}
+	if (mode != "efi" && mode != "uefi") || (arch != "x86_64" && arch != "amd64") {
+		return false, false, "local"
+	}
+	preferred = "windows"
+	if ctx.Host != nil {
+		for _, disk := range ctx.Host.Disks {
+			if disk.Removable || disk.Transport == "usb" || disk.EFI == nil {
+				continue
+			}
+			windows = windows || disk.EFI.Windows
+			ubuntu = ubuntu || disk.EFI.Shim || disk.EFI.GRUB
+		}
+		if ctx.Host.LocalBoot == "ubuntu" || (ctx.Host.LocalBoot == "" && ubuntu && !windows) {
+			preferred = "ubuntu"
+		}
+	}
+	if !windows && !ubuntu {
+		return true, true, preferred
+	}
+	// An explicit choice remains accessible after a disk change. Failure
+	// returns to the menu instead of silently switching operating systems.
+	return windows || preferred == "windows", ubuntu || preferred == "ubuntu", preferred
+}
+
 func renderMenu(ctx BootContext) string {
 	p := ctx.PXE
 	if p.MenuTitle == "" {
 		p.MenuTitle = "Mist Project Boot Console"
 	}
 	if p.TimeoutSec == 0 {
-		p.TimeoutSec = 8
+		p.TimeoutSec = 5
 	}
 	if p.DefaultItem == "" || !p.Extended {
 		p.DefaultItem = "local"
@@ -149,8 +186,15 @@ func renderMenu(ctx BootContext) string {
 	line(":menu\nmenu %s", label(p.MenuTitle))
 	line("item --gap -- %s", host)
 	line("item --gap -- ${boot_mac}    ${netX/ip}    ${platform}")
+	windows, ubuntu, preferred := localSystems(ctx)
 	titles := map[string]string{"local": "Boot from local disk"}
-	if ctx.Host == nil || p.Extended {
+	if preferred != "local" {
+		delete(titles, "local")
+		if p.DefaultItem == "local" {
+			p.DefaultItem = preferred
+		}
+	}
+	if ctx.Host == nil || p.Extended || preferred != "local" {
 		titles["quickreg"] = "Quick host registration"
 	}
 	if p.Extended {
@@ -179,24 +223,54 @@ func renderMenu(ctx BootContext) string {
 		order = strings.Split(p.Order, ",")
 	}
 	for _, id := range order {
+		if id == "local" {
+			if windows {
+				line("item windows  Boot Windows 11")
+			}
+			if ubuntu {
+				line("item ubuntu  Boot Ubuntu Desktop")
+			}
+		}
 		if title := titles[id]; title != "" {
 			line("item %s  %s", id, title)
 		}
 	}
-	line("choose --default %s --timeout %d selected || goto local\ngoto ${selected}", p.DefaultItem, p.TimeoutSec*1000)
-	// Exiting iPXE may return to the firmware picker, especially after a
-	// one-time network boot. Drive 0 searches all UEFI disks, including NVMe.
-	line(":local")
-	line("iseq ${platform} efi && goto local_efi ||")
-	line("sanboot --no-describe --drive 0x80 || exit 0")
-	line("exit 0")
-	line(":local_efi")
-	// Tell the compatibility loader that this menu already handled local boot.
-	line("clear selected ||")
-	line("iseq ${buildarch} x86_64 || exit 0")
-	line("echo Starting Windows Boot Manager...")
-	line(`sanboot --no-describe --drive 0 --filename \EFI\Microsoft\Boot\bootmgfw.efi || exit 0`)
-	line("exit 0")
+	if preferred == "local" {
+		line("choose --default %s --timeout %d selected || goto local\ngoto ${selected}", p.DefaultItem, p.TimeoutSec*1000)
+		// Exiting iPXE may return to the firmware picker, especially after a
+		// one-time network boot. Drive 0 searches all UEFI disks, including NVMe.
+		line(":local")
+		line("iseq ${platform} efi && goto local_efi ||")
+		line("sanboot --no-describe --drive 0x80 || exit 0")
+		line("exit 0")
+		line(":local_efi")
+		// Tell the compatibility loader that this menu already handled local boot.
+		line("clear selected ||")
+		line("iseq ${buildarch} x86_64 || exit 0")
+		line("echo Starting Windows Boot Manager...")
+		line(`sanboot --no-describe --drive 0 --filename \EFI\Microsoft\Boot\bootmgfw.efi || exit 0`)
+		line("exit 0")
+	} else {
+		line("isset ${mist_boot_failed} && goto retry_local ||")
+		line("choose --default %s --timeout %d selected || goto local\ngoto ${selected}", p.DefaultItem, p.TimeoutSec*1000)
+		line(":retry_local\nchoose --default %s selected || exit 0\ngoto ${selected}", preferred)
+		line(":local\ngoto %s", preferred)
+		if windows {
+			line(":windows\nclear selected ||")
+			line("echo Starting Windows Boot Manager...")
+			line(`sanboot --no-describe --drive 0 --filename \EFI\Microsoft\Boot\bootmgfw.efi || goto boot_failed`)
+			line("exit 0")
+		}
+		if ubuntu {
+			line(":ubuntu\nclear selected ||")
+			line("echo Starting Ubuntu...")
+			line(`sanboot --no-describe --drive 0 --filename \EFI\ubuntu\shimx64.efi || goto ubuntu_grub`)
+			line("exit 0\n:ubuntu_grub")
+			line(`sanboot --no-describe --drive 0 --filename \EFI\ubuntu\grubx64.efi || goto boot_failed`)
+			line("exit 0")
+		}
+		line(":boot_failed\necho Could not start the selected EFI loader. Choose another option.\nset mist_boot_failed 1\nsleep 3\ngoto menu")
+	}
 	for _, action := range []struct{ id, kind string }{{"quickreg", "register"}, {"fullreg", "interactive_register"}, {"inventory", "register"}, {"disk", "disk"}, {"diag", "diag"}} {
 		if titles[action.id] == "" {
 			continue

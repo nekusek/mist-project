@@ -36,7 +36,7 @@
 <details>
 <summary><strong>See the PXE menu and restore a PC at the keyboard</strong></summary>
 
-<p align="center"><img src="deploy/docs/screens/pxe-menu.png" width="560" alt="Mist boot menu with Boot from local disk, Deploy image and Capture image"></p>
+<p align="center"><img src="deploy/docs/screens/pxe-menu.png" width="560" alt="Mist UEFI menu with Windows, Ubuntu, deployment and registration"></p>
 
 On a registered PC, choose **Deploy image**, enter the separate PXE password and press <kbd>Ctrl</kbd> + <kbd>X</kbd>. Select a captured image and check the target before confirming. **Restoring overwrites the selected disk or partition.** Jobs approved in the console can run unattended.
 

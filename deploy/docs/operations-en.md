@@ -83,9 +83,16 @@ The script copies the running kernel from `/boot`, adds selected matching driver
 
 Run `bash scripts/pxe-uefi.sh --restore` to roll back. The updater on `main` preserves a verified UEFI installation. The PXE kernel copy does not track Debian security updates automatically. After rebooting the server into a newer kernel, restore the original pair and run the procedure again.
 
-### Local Windows boot from NVMe
+### Windows and Ubuntu on x64 UEFI
 
-On x64 UEFI, **Boot from local disk** and a timeout with local boot as the default look for the first available `\EFI\Microsoft\Boot\bootmgfw.efi` on firmware-visible disks. If loading fails, control returns to firmware. BIOS still uses drive `0x80`. This prioritizes Windows on multi-boot systems. Disconnect unnecessary bootable media for the test.
+After upgrading, run **Quick host registration** in PXE on each workstation. Mist reads the EFI directories on internal disks without writing to them. Go to **Computers → Edit Workstation → UEFI boot**, select the default system and save. This applies when the PXE menu defaults to local boot. Queued tasks still take priority.
+
+Automatic mode starts Windows on a dual-boot workstation and Ubuntu when only Ubuntu is detected. Both options are offered when no matching loaders are known. Use the arrow keys and Enter for a one-time choice. The default timeout is five seconds. Previously saved timeouts are preserved.
+
+* **Boot Windows 11** starts `\EFI\Microsoft\Boot\bootmgfw.efi`.
+* **Boot Ubuntu Desktop** starts `\EFI\ubuntu\shimx64.efi` and tries `\EFI\ubuntu\grubx64.efi` on failure. The local GRUB configuration controls the next step.
+
+These labels reflect the lab setup. EFI files cannot confirm the exact OS version or edition and may outlive an installation. iPXE searches for the first matching file on disks visible to UEFI. Disconnect unrelated bootable media. Mist leaves firmware boot order and GRUB settings unchanged. A missing loader returns to the menu without a countdown. BIOS continues to use drive `0x80`.
 
 If DHCP already serves `snponly-usb.efi`, replacing just that file also works with the `lab-6bd66fd` server. Run these commands as root from the repository when clients are idle. This affects all machines using this filename. DHCP, the PXE kernel and initramfs stay unchanged.
 
@@ -120,7 +127,7 @@ Record the original DHCP boot filename. Set the UEFI x64 filename to `snponly-us
 
 ## Daily operations
 
-* Registered machines show **Boot from local disk**, **Deploy image** and **Capture image** by default. A new computer also offers quick registration. Restore diagnostics and manual multicast under **PXE menu → Extended menu**. Custom backgrounds override the built-in Mist logo.
+* The compact x64 UEFI menu offers local boot, **Deploy image** and **Quick host registration**. Enable **Capture image** under **PXE menu**. Restore diagnostics and manual multicast under **PXE menu → Extended menu**. Custom backgrounds override the built-in Mist logo.
 * In the computer list, select machines and click **New group**. Name the group and save. Select the group, check any active filters, choose **Deploy to group** or **Multicast**, then review the target names before confirming. Only enabled computers matching the filter are included. A computer can belong to multiple groups. Deleting a group keeps its computers and jobs.
 * To add space, mount a disk persistently on the Mist server and check the mount with `findmnt -T /mnt/mist-ssd`. In **Disk images → Add storage**, give the location a unique name and specify a dedicated empty directory under `/mnt`, `/srv` or `/media`. Mist checks hard link support, writes a `.mist-volume` marker and saves the location. Choose it on new images. Existing images stay in place. Directories on the same filesystem share space. Mist does not partition, format or mount disks.
 

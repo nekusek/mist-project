@@ -25,7 +25,17 @@ export interface HostNIC {
 
 export interface Host {
   board_model:string;
-  disks?: { id?: string; name: string; model: string; serial: string; size: number }[];
+  local_boot?: "" | "windows" | "ubuntu";
+  disks?: {
+    id?: string;
+    name: string;
+    model: string;
+    serial: string;
+    size: number;
+    rm?: boolean;
+    tran?: string;
+    efi?: { windows: boolean; shim: boolean; grub: boolean };
+  }[];
   capture_disk_id?: string;
   deploy_disk_id?: string;
   id: number;

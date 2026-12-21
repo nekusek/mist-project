@@ -41,7 +41,7 @@ func (s *Server) handleUpdatePXESettings(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if pxe.TimeoutSec <= 0 {
-		pxe.TimeoutSec = 8
+		pxe.TimeoutSec = 5
 	}
 	pairs := map[string]string{
 		"pxe_extended":     strconv.FormatBool(pxe.Extended),
@@ -91,7 +91,7 @@ func (s *Server) handlePXEPreview(w http.ResponseWriter, r *http.Request) {
 	script := ipxe.RenderScript(ipxe.BootContext{
 		ServerURL: s.publicURLForRequest(r),
 
-		Host: &models.Host{Name: "Preview host", Enabled: true},
+		Host: &models.Host{Name: "Preview host", Enabled: true, BootMode: "uefi", Arch: "x86_64"},
 		MAC:  "aa:bb:cc:dd:ee:ff",
 		PXE:  s.store.GetPXESettings(),
 	})

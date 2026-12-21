@@ -97,3 +97,34 @@ func TestUnavailableDiskIdentities(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalBootSurvivesInventory(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "mist.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	h, err := store.CreateHost(&models.Host{Name: "uefi", PrimaryMAC: "52:54:00:11:44:61"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.LocalBoot != "" || store.GetPXESettings().TimeoutSec != 5 {
+		t.Fatal("unexpected defaults")
+	}
+	h.LocalBoot = "ubuntu"
+	if _, err = store.UpdateHost(h.ID, h); err != nil {
+		t.Fatal(err)
+	}
+	inv := []models.Disk{{Name: "nvme0n1", Serial: "one", Size: 512, EFI: &models.EFILoaders{Windows: true, Shim: true}}}
+	if err = store.UpdateHostInventory(h.ID, "", "x86_64", "uefi", "", "", "", "", 0, "", 0, nil, "", inv); err != nil {
+		t.Fatal(err)
+	}
+	h, err = store.FindHostByMAC(h.PrimaryMAC)
+	if err != nil || h.LocalBoot != "ubuntu" || len(h.Disks) != 1 || h.Disks[0].EFI == nil || !h.Disks[0].EFI.Shim || !h.Disks[0].EFI.Windows {
+		t.Fatal(h, err)
+	}
+	h.LocalBoot = "menu_deploy"
+	if _, err = store.UpdateHost(h.ID, h); err == nil {
+		t.Fatal("non-OS default accepted")
+	}
+}

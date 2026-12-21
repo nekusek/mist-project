@@ -35,17 +35,26 @@ type HostNIC struct {
 	LastCarrier   bool   `json:"last_carrier"`
 }
 
+// EFILoaders records loader paths on a fixed disk. A nil inventory means
+// the disk has not been scanned or its EFI partition could not be read.
+type EFILoaders struct {
+	Windows bool `json:"windows"`
+	Shim    bool `json:"shim"`
+	GRUB    bool `json:"grub"`
+}
 type Disk struct {
-	ID        string `json:"id,omitempty"`
-	Removable bool   `json:"rm,omitempty"`
-	ReadOnly  bool   `json:"ro,omitempty"`
-	Transport string `json:"tran,omitempty"`
-	Name      string `json:"name"`
-	Model     string `json:"model"`
-	Serial    string `json:"serial"`
-	Size      int64  `json:"size"`
+	EFI       *EFILoaders `json:"efi,omitempty"`
+	ID        string      `json:"id,omitempty"`
+	Removable bool        `json:"rm,omitempty"`
+	ReadOnly  bool        `json:"ro,omitempty"`
+	Transport string      `json:"tran,omitempty"`
+	Name      string      `json:"name"`
+	Model     string      `json:"model"`
+	Serial    string      `json:"serial"`
+	Size      int64       `json:"size"`
 }
 type Host struct {
+	LocalBoot       string     `json:"local_boot"`
 	CaptureDiskID   string     `json:"capture_disk_id"`
 	DeployDiskID    string     `json:"deploy_disk_id"`
 	BoardModel      string     `json:"board_model"`

@@ -47,7 +47,7 @@ for p in /sys/class/net/*; do
 done
 
 BOARD=$(dmidecode -s baseboard-product-name 2>/dev/null | head -n1 || true)
-DISKS=$(lsblk -bdJ -o NAME,MODEL,SERIAL,SIZE,TYPE,RM,RO,TRAN | jq '[.blockdevices[]|select(.type=="disk")|del(.type)]')
+DISKS=$(disk_inventory)
 PAYLOAD="$(jq -n --arg board "$BOARD" --argjson disks "$DISKS" \
     --arg mac "${MIST_ACTIVE_MAC}" \
     --arg ip "${MIST_ACTIVE_IP}" \

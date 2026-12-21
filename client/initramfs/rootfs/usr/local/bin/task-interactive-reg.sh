@@ -59,7 +59,7 @@ for p in /sys/class/net/*; do
 done
 
 BOARD=$(dmidecode -s baseboard-product-name 2>/dev/null | head -n1 || true)
-DISKS=$(lsblk -bdJ -o NAME,MODEL,SERIAL,SIZE,TYPE | jq '[.blockdevices[]|select(.type=="disk")|del(.type)]')
+DISKS=$(disk_inventory)
 PAYLOAD="$(jq -n --arg board "$BOARD" --argjson disks "$DISKS" \
     --arg name "${HOST_NAME}" \
     --arg tag "${ASSET_TAG}" \

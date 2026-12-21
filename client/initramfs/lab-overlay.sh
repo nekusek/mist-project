@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 archive=lab-6bd66fd.cpio.zst
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-files=(init usr/local/bin/{disk-helper,task-capture,task-deploy,task-register}.sh)
+files=(init usr/local/bin/{disk-helper,task-capture,task-deploy,task-register,task-interactive-reg}.sh)
 for file in "${files[@]}"; do
     install -Dm755 "rootfs/$file" "$stage/$file"
     touch -d @1704067200 "$stage/$file"

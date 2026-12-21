@@ -13,13 +13,13 @@ export function PXEMenu({ onNotify, images }: Props) {
   const [pxe, setPXE] = useState<PXESettings>({
     extended: false,
     menu_title: "Mist Project Boot Console",
-    timeout_sec: 8,
+    timeout_sec: 5,
     default_item: "local",
     theme: "midnight",
     deploy_pin: "",
     kernel_args: "",
     show_quick_image: true,
-    show_capture: true,
+    show_capture: false,
     show_multicast: true,
     show_diag: true,
     use_background: true,
@@ -53,7 +53,7 @@ export function PXEMenu({ onNotify, images }: Props) {
   const allItems = pxe.order ? pxe.order.split(",") : Object.keys(labels);
   // Keep the relative positions of hidden items when rearranging the compact menu.
   const order = allItems.filter((id) => {
-    if (id === "local") return true;
+    if (id === "local" || id === "quickreg") return true;
     if (id === "menu_deploy") return pxe.show_quick_image;
     if (id === "menu_capture") return pxe.show_capture;
     if (!pxe.extended) return false;
@@ -332,9 +332,11 @@ export function PXEMenu({ onNotify, images }: Props) {
                   return (
                     <div
                       key={id}
-                      className={`px-2 py-0.5 flex gap-2 rounded ${id === defaultItem ? "bg-indigo-600" : ""}`}
+                      className={`px-2 py-0.5 flex items-center gap-2 rounded ${id === defaultItem ? "bg-indigo-600" : ""}`}
                     >
-                      <span className="mr-auto">{labels[id]}</span>
+                      <span className="mr-auto">
+                        {id === "local" ? <><span className="block">Boot Windows 11</span><span className="block">Boot Ubuntu Desktop</span></> : labels[id]}
+                      </span>
                       <button
                         type="button"
                         disabled={!i}
@@ -358,7 +360,7 @@ export function PXEMenu({ onNotify, images }: Props) {
               <div className="text-[11px] text-slate-400 text-center">
                 {" "}
                 {tr('Auto-booting "')}
-                {labels[defaultItem]}
+                {defaultItem === "local" ? tr("Computer default") : labels[defaultItem]}
                 {tr('" in')} {pxe.timeout_sec}
                 {tr("s...")}{" "}
               </div>
@@ -368,7 +370,7 @@ export function PXEMenu({ onNotify, images }: Props) {
           {!pxe.extended && (
             <p className="text-xs text-slate-500">
               {tr(
-                "Unregistered computers also show quick registration. Use the extended menu for diagnostics and other tools.",
+                "Dual-boot UEFI preview. The available systems and the default depend on each computer. Move both boot entries together.",
               )}
             </p>
           )}

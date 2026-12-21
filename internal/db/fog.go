@@ -31,9 +31,9 @@ func (s *Store) DeleteUser(id int64) error {
 }
 
 func (s *Store) GetPXESettings() models.PXESettings {
-	timeout, _ := strconv.Atoi(s.GetSetting("pxe_timeout_sec", "8"))
+	timeout, _ := strconv.Atoi(s.GetSetting("pxe_timeout_sec", "5"))
 	if timeout <= 0 {
-		timeout = 8
+		timeout = 5
 	}
 	return models.PXESettings{
 		Extended:       s.GetSetting("pxe_extended", "false") == "true",
@@ -45,7 +45,7 @@ func (s *Store) GetPXESettings() models.PXESettings {
 		DeployPIN:      s.GetSetting("pxe_deploy_pin", ""),
 		KernelArgs:     s.GetSetting("pxe_kernel_args", ""),
 		ShowQuickImage: s.GetSetting("pxe_show_quick_image", "true") == "true",
-		ShowCapture:    s.GetSetting("pxe_show_capture", "true") == "true",
+		ShowCapture:    s.GetSetting("pxe_show_capture", "false") == "true",
 		ShowMulticast:  s.GetSetting("pxe_show_multicast", "true") == "true",
 		ShowDiag:       s.GetSetting("pxe_show_diag", "true") == "true",
 		UseBackground:  s.GetSetting("pxe_use_background", "true") == "true",

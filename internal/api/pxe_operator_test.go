@@ -57,6 +57,9 @@ func TestPrivatePXEInventory(t *testing.T) {
 	router := s.Router()
 	const mac = "02:17:aa:04:05:06"
 	const password = "OnlyForLab&123"
+	if err := store.SetSetting("pxe_show_capture", "true"); err != nil {
+		t.Fatal(err)
+	}
 	const unlock = "unlock?mac=" + mac + "&action=capture"
 	const capture = "quick-capture?mac=" + mac + "&image_id=1"
 	_, err = store.CreateHost(&models.Host{Name: "PC", PrimaryMAC: mac, Enabled: true})
