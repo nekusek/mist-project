@@ -105,6 +105,10 @@ Panel obsługuje jedną pracownię na serwer. Stare harmonogramy zachowują przy
 
 Uruchom stację ponownie z sieci. Podczas [przechwytywania](screens/partclone-capture.png) i [przywracania](screens/partclone-deploy.png) zobaczysz postęp, prędkość przetwarzania danych partycji i przewidywany czas do końca. Kompresja i buforowanie wpływają na różnicę między wskazaniem Partclone a obciążeniem sieci. Na małych konsolach pozostaje widok tekstowy.
 
+Podczas Capture wiersz `Zstd 3 x5` oznacza poziom kompresji 3 i pięć wątków. Obok widać prędkość łącza karty klienta w Mb/s, jeśli zgłasza ją sterownik. Przy poziomach 1–3 klient może użyć do ośmiu wątków, zależnie od procesora i dostępnej pamięci. Nowe obrazy Partclone używają sum XXH64. Starsze obrazy CRC32 nadal można odtwarzać. Serwer sprawdza pliki za pomocą SHA-256.
+
+Porównuj średnią z Partclone dla tej samej partycji i kierunku kopiowania. Pomnóż MB/s przez 0,06, aby uzyskać GB/min. W panelu wartość przy zadaniu Capture dotyczy przesyłanych danych po kompresji. Jeśli łącze ma zapas, porównaj poziomy 3 i 1 w **Obrazy dysków → Kompresja ZSTD**. Niższy poziom może zwiększyć rozmiar obrazu i wydłużyć transfer przy zajętym łączu.
+
 Przy przechwytywaniu klient ponawia potwierdzenie zadania po przejściowych błędach sieci. Jeśli po około 90 sekundach nadal nie ma odpowiedzi, przerywa operację. Jawna odmowa serwera zatrzymuje zadanie od razu. Przywracanie nadal zatrzymuje się po dwóch kolejnych błędach łączności. Po przerwaniu przechwytywania sprawdź stan zadania w panelu i zleć je od początku.
 
 ## Spójny adres IP i HTTPS

@@ -12,6 +12,12 @@ fi
 
 partclone_ui Capture 2 ntfs 2>"$tmp/stderr"
 [[ ${PC_UI[*]} == '--prog-second -f 1' ]]
+[[ $(capture_threads 1 524288 1) == 1 ]]
+[[ $(capture_threads 3 4194304 1) == 2 ]]
+[[ $(capture_threads 6 4194304 3) == 5 ]]
+[[ $(capture_threads 16 8388608 1) == 8 ]]
+[[ $(capture_threads 8 524288 3) == 2 ]]
+[[ $(capture_threads 8 8388608 19) == 2 ]]
 
 # The fake clock advances by 30 seconds per attempt. A good heartbeat must
 # reset the capture grace period. A stopped worker needs no further requests.

@@ -60,6 +60,10 @@ The installer on `main` appends a small, verified initramfs archive to the origi
 
 Partclone shows throughput, elapsed time and estimated time remaining for [capture](screens/partclone-capture.png) and [restore](screens/partclone-deploy.png). This rate measures partition data before accounting for compression and buffering. Small consoles use text progress.
 
+During capture, `Zstd 3 x5` means compression level 3 with five workers. The client also shows the negotiated NIC speed in Mb/s when the driver reports it. At levels 1–3 the client can use up to eight workers depending on CPU and available RAM. New Partclone images use XXH64 checksums. Existing CRC32 images remain readable. The server verifies files using SHA-256.
+
+Compare Partclone averages on the same partition in the same direction. Multiply MB/s by 0.06 for GB/min. The console reports compressed upload throughput for a capture task. If the link has spare capacity, compare levels 3 and 1 under **Disk images → ZSTD Compression**. Level 1 can increase the image size and slow transfers on a saturated link.
+
 Capture tolerates transient heartbeat failures for roughly 90 seconds. Server rejection stops the operation immediately. Restore keeps its two-failure limit. After an interrupted capture, clear any stale job in the console and start a new capture.
 
 To verify the four replacement scripts against the bundled archive, run `bash client/initramfs/lab-overlay.sh --check` with GNU cpio and zstd. After changing them, run the script with `--build` and update `LAB_CLIENT_SHA256` in `install.sh` using the SHA-256 of the original initramfs followed by the overlay. Preserve the digest of any previously distributed client in the updater.

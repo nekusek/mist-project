@@ -38,6 +38,13 @@ fi
 TOTAL_PARTS="$(echo "${PARTS_LIST}" | grep -c . || echo 1)"
 PARTS_JSON="[]"
 IDX=0
+ZLVL=${MIST_ZSTD_LEVEL:-3}
+[[ $ZLVL =~ ^([1-9]|1[0-9])$ ]]
+THREADS=$(capture_threads "$(nproc)" "$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)" "$ZLVL")
+details="Zstd $ZLVL x$THREADS"
+if [[ ${MIST_LINK_SPEED:-0} =~ ^[1-9][0-9]*$ ]]; then
+    details+=" | ${MIST_LINK_SPEED}Mb/s"
+fi
 
 while IFS= read -r PDEV; do
     [ -z "${PDEV}" ] && continue
@@ -56,11 +63,12 @@ while IFS= read -r PDEV; do
     echo "Capturing ${PDEV} (${FSTYPE}) with ${PC_BIN} -> ${OUT_FILE}..."
     report_progress "active" "${PCT}" 0 0 "${DISK_SIZE}"
 
-    ZLVL="${MIST_ZSTD_LEVEL:-3}"
-    partclone_ui Capture "$PNUM" "$FSTYPE"
-    clone=("$PC_BIN" -c -s "$PDEV" -o - "${PC_UI[@]}")
+    # Partclone 0.3.40 records XXH64 in each image. Restore auto-detects
+    # both the old CRC32 images and new ones. Server SHA-256 stays enabled.
+    partclone_ui Capture "$PNUM" "$FSTYPE" "$details"
+    clone=("$PC_BIN" -c -s "$PDEV" -o - -a2 "${PC_UI[@]}")
     if [[ $PC_BIN == dd ]]; then clone=(dd if="$PDEV" bs=1M status=progress); fi
-    RESP=$("${clone[@]}" | zstd -T2 -"$ZLVL" -q -c | curl -fsS --connect-timeout 10 --speed-time 90 --speed-limit 1 -H "X-Mist-Task-Token: $MIST_TASK_TOKEN" --upload-file - "$MIST_SERVER/api/v1/stream/capture/$MIST_IMAGE_SLUG/$OUT_FILE")
+    RESP=$("${clone[@]}" | zstd -T"$THREADS" -"$ZLVL" -q -c | curl -fsS --connect-timeout 10 --speed-time 90 --speed-limit 1 -H "X-Mist-Task-Token: $MIST_TASK_TOKEN" --upload-file - "$MIST_SERVER/api/v1/stream/capture/$MIST_IMAGE_SLUG/$OUT_FILE")
     COMP_BYTES="$(echo "${RESP}" | jq -r '.bytes // 0')"
 
     RESIZABLE=false

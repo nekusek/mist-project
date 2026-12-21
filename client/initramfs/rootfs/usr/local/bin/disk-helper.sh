@@ -37,6 +37,19 @@ partclone_bin_for_fs() {
     esac
 }
 
+# Keep a CPU available for Partclone and upload on larger clients. Higher
+# Zstd levels have larger workspaces, so retain the previous limit there.
+capture_threads() {
+    local cpus=$1 available_kib=$2 level=$3 threads=2
+    if ((cpus == 1)); then
+        threads=1
+    elif ((level <= 3 && cpus > 3 && available_kib >= 1048576)); then
+        threads=$((cpus-1))
+        if ((threads > 8)); then threads=8; fi
+    fi
+    printf '%d\n' "$threads"
+}
+
 # The clone stream uses stdout. Keep the display on stderr, including when
 # running inside a pipeline. Small or serial consoles get plain progress.
 partclone_ui() {
@@ -44,7 +57,7 @@ partclone_ui() {
     PC_UI=(--prog-second -f 1)
     if [[ -t 2 && -c /dev/stderr && -r /etc/terminfo/l/linux ]] &&
         read -r rows cols < <(stty size <&2) && ((rows >= 24 && cols >= 80)); then
-        PC_UI+=(-N -n "Mist | $1 | Partition $2 | $3")
+        PC_UI+=(-N -n "Mist | $1 | p$2 $3${4:+ | $4}")
     fi
 }
 
