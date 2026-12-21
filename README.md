@@ -13,7 +13,7 @@
   <a href="README.pl.md"><strong>Polski</strong></a> &nbsp; · &nbsp;
   <a href="#quick-start">Quick start</a> &nbsp; · &nbsp;
   <a href="deploy/docs/operations-en.md">Operator guide</a> &nbsp; · &nbsp;
-  <a href="https://github.com/nekusek/mist-project/releases/tag/lab-6bd66fd">Lab release</a>
+  <a href="https://github.com/nekusek/mist-project/releases/tag/lab-a5dcb3b">Lab release</a>
 </p>
 
 <picture>
@@ -47,7 +47,7 @@ On a registered PC, choose **Deploy image**, enter the separate PXE password and
 > [!WARNING]
 > This is a lab build. Start on an isolated VLAN with a spare PC and separate backups. Default HTTP and multicast traffic is unencrypted.
 
-Use a fresh **Debian 13 amd64** server with systemd, a stable IPv4 address, Git and internet access. The installer downloads the [prebuilt server, console and PXE client](https://github.com/nekusek/mist-project/releases/tag/lab-6bd66fd) and checks their SHA-256 hashes.
+Use a fresh **Debian 13 amd64** server with systemd, a stable IPv4 address, Git and internet access. The installer downloads the [prebuilt server, console and PXE client](https://github.com/nekusek/mist-project/releases/tag/lab-a5dcb3b) and checks their SHA-256 hashes.
 
 ```bash
 git clone --branch main https://github.com/nekusek/mist-project.git
@@ -65,7 +65,7 @@ To preview the configuration without making changes, run `bash install.sh --plan
 
 ## Compatibility and documentation
 
-Mist runs a Go server with an embedded React console and a SQLite database. The x86-64 client boots through iPXE into Linux 6.12 LTS. Automatic selection requires one writable fixed disk. The server on `main` supports [separate capture and deployment disks](deploy/docs/operations-en.md#disk-selection) per computer. Each job images one disk or partition. Shrinking is unsupported.
+Mist runs a Go server with an embedded React console and a SQLite database. The x86-64 client boots through iPXE into Linux 6.12 LTS. Automatic selection requires one writable fixed disk. The server supports [separate capture and deployment disks](deploy/docs/operations-en.md#disk-selection) per computer. Each job images one disk or partition. Shrinking is unsupported.
 
 Lab tests covered ext4 restores and a two-receiver multicast session in QEMU. Test your own hardware, images and switch configuration before deploying to a class.
 

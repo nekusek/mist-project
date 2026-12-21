@@ -13,7 +13,7 @@
   <a href="README.md"><strong>English</strong></a> &nbsp; · &nbsp;
   <a href="#instalacja">Instalacja</a> &nbsp; · &nbsp;
   <a href="deploy/docs/operations-pl.md">Poradnik administratora</a> &nbsp; · &nbsp;
-  <a href="https://github.com/nekusek/mist-project/releases/tag/lab-6bd66fd">Wydanie testowe</a>
+  <a href="https://github.com/nekusek/mist-project/releases/tag/lab-a5dcb3b">Wydanie testowe</a>
 </p>
 
 <picture>
@@ -47,7 +47,7 @@ Na zarejestrowanym komputerze wybierz **Deploy image**, wpisz osobne hasło PXE 
 > [!WARNING]
 > To wydanie testowe. Zacznij w wydzielonym VLAN-ie na zapasowym komputerze. Zachowaj osobne kopie danych. Domyślnie ruch HTTP i transmisja multicast są nieszyfrowane.
 
-Przygotuj czysty serwer **Debian 13 amd64** z systemd, stałym adresem IPv4, Gitem i dostępem do internetu. Instalator pobierze [gotowy serwer, panel i klienta PXE](https://github.com/nekusek/mist-project/releases/tag/lab-6bd66fd) i sprawdzi sumy SHA-256.
+Przygotuj czysty serwer **Debian 13 amd64** z systemd, stałym adresem IPv4, Gitem i dostępem do internetu. Instalator pobierze [gotowy serwer, panel i klienta PXE](https://github.com/nekusek/mist-project/releases/tag/lab-a5dcb3b) i sprawdzi sumy SHA-256.
 
 ```bash
 git clone --branch main https://github.com/nekusek/mist-project.git
@@ -65,7 +65,7 @@ Jeśli chcesz najpierw przejrzeć ustawienia bez wprowadzania zmian, przed insta
 
 ## Zgodność i dokumentacja
 
-Serwer napisany w Go zawiera panel w React i korzysta z bazy SQLite. Klient x86-64 uruchamia Linuksa 6.12 LTS przez iPXE. Tryb automatyczny wymaga jednego zapisywalnego dysku stałego. Serwer z gałęzi `main` umożliwia [osobny wybór źródła i celu](deploy/docs/operations-pl.md#wybór-dysków) dla każdego komputera. Jedno zadanie obejmuje jeden dysk lub partycję. Mist nie zmniejsza partycji.
+Serwer napisany w Go zawiera panel w React i korzysta z bazy SQLite. Klient x86-64 uruchamia Linuksa 6.12 LTS przez iPXE. Tryb automatyczny wymaga jednego zapisywalnego dysku stałego. Serwer umożliwia [osobny wybór źródła i celu](deploy/docs/operations-pl.md#wybór-dysków) dla każdego komputera. Jedno zadanie obejmuje jeden dysk lub partycję. Mist nie zmniejsza partycji.
 
 W QEMU sprawdzono przywracanie partycji ext4 oraz multicast z dwoma odbiorcami. Przed wdrożeniem na całą salę przetestuj własny sprzęt, obrazy i konfigurację przełącznika.
 

@@ -37,7 +37,7 @@ Tryb standardowy obejmuje ustawienia sieci, katalog obrazów i DHCP. Tryb zaawan
 
 Przy DHCP na OPNsense wybierz **1** (`external`), jeśli serwer DHCP przekazuje także opcje rozruchowe. W trybie **2** (`proxy`) Mist odpowiada na żądania PXE, a istniejący serwer nadal przydziela adresy. Tryb **3** (`dhcp`) wymaga odizolowanego VLAN-u bez innego serwera DHCP, wpisania słowa `DHCP` i podania puli. Bramę w tej samej podsieci i serwer DNS można pominąć. Ich adresy nie mogą należeć do puli.
 
-Instalator pobierze [gotowy pakiet amd64 lab-6bd66fd](https://github.com/nekusek/mist-project/releases/tag/lab-6bd66fd) (około 39 MiB), sprawdzi sumę SHA256 z repozytorium i zweryfikuje pliki. Serwer, panel oraz klient PXE są gotowe do instalacji bez Dockera, Go i Node.js. Do samodzielnej kompilacji całego projektu służy `sudo bash install.sh --source`. Ten tryb wymaga kilku GB wolnego miejsca i w razie potrzeby instaluje Dockera, który może zmienić reguły zapory.
+Instalator pobierze [gotowy pakiet amd64 lab-a5dcb3b](https://github.com/nekusek/mist-project/releases/tag/lab-a5dcb3b) (około 39 MiB), sprawdzi sumę SHA256 z repozytorium i zweryfikuje pliki. Serwer, panel oraz klient PXE są gotowe do instalacji bez Dockera, Go i Node.js. Do samodzielnej kompilacji całego projektu służy `sudo bash install.sh --source`. Ten tryb wymaga kilku GB wolnego miejsca i w razie potrzeby instaluje Dockera, który może zmienić reguły zapory.
 
 Wybory pozostają w historii terminala. Użyj `sudo env NO_COLOR=1 MIST_PROGRESS=plain bash install.sh`, aby wyłączyć kolory i animację. Pełny przebieg znajdziesz w `/var/log/mist-install.*`. Ponowne uruchomienie instalatora zachowuje istniejące konta i konfigurację.
 
@@ -47,11 +47,11 @@ W trybie bezobsługowym podaj prywatne hasło przez `MIST_ADMIN_PASSWORD_FILE`. 
 
 ### Instalacja z gotowego pakietu
 
-Na czystej maszynie pobierz archiwum `mist-lab-6bd66fd-amd64.tar.gz` z wydania testowego. Sprawdź jego sumę, rozpakuj je i uruchom dołączony instalator. Archiwum zawiera serwer i pliki PXE. Instalacja zależności systemowych nadal może wymagać dostępu do repozytoriów dystrybucji.
+Na czystej maszynie pobierz archiwum `mist-lab-a5dcb3b-amd64.tar.gz` z wydania testowego. Sprawdź jego sumę, rozpakuj je i uruchom dołączony instalator. Archiwum zawiera serwer i pliki PXE. Instalacja zależności systemowych nadal może wymagać dostępu do repozytoriów dystrybucji.
 
 ```sh
-echo '4eb40473ce4e98553e5d8e6ced6bb297c78dc16e148123086afe2c8879db1cc3  mist-lab-6bd66fd-amd64.tar.gz' | sha256sum -c - &&
-tar -xzf mist-lab-6bd66fd-amd64.tar.gz &&
+echo 'ff07b834fec7a0b1025a6c4a4fc51a79c800b145d8b2b850107d5a2c59167169  mist-lab-a5dcb3b-amd64.tar.gz' | sha256sum -c - &&
+tar -xzf mist-lab-a5dcb3b-amd64.tar.gz &&
 cd mist-lab &&
 sudo bash install.sh
 ```
@@ -82,9 +82,9 @@ Skrypt obsługuje gałęzie pakietowe Debian/Ubuntu, Alpine, Arch i rodziny RHEL
 
 ## Aktualizacja Mist i klienta PXE
 
-Obsługiwane są niezmienione instalacje `lab-6bd66fd`, `lab-9cd2b17`, `lab-042682e`, `lab-30eb5e7` i `lab-f6b1a61`. Poprawka klienta PXE jest w instalatorze z gałęzi `main`. Samo archiwum wydania `lab-6bd66fd` zawiera starszego klienta. Po aktualizacji numer wersji serwera pozostaje taki sam.
+Obsługiwane są niezmienione instalacje `lab-disks`, `lab-6bd66fd`, `lab-9cd2b17`, `lab-042682e`, `lab-30eb5e7` i `lab-f6b1a61`.
 
-Aktualizator `--update` pobiera wydanie `lab-6bd66fd`. Zachowuje konta, adres IP, tryb DHCP i obrazy. Dla lokalnych kompilacji oznaczonych `main-…` potrzebna jest osobna migracja. Wstrzymaj harmonogramy, poczekaj na zakończenie zadań i sesji multicast. Nie uruchamiaj klientów przez PXE w trakcie aktualizacji. W katalogu repozytorium na serwerze Debian amd64 z systemd wykonaj
+Aktualizator `--update` pobiera wydanie `lab-a5dcb3b`. Zachowuje konta, adres IP, tryb DHCP i obrazy. Dla lokalnych kompilacji oznaczonych `main-…` potrzebna jest osobna migracja. Wstrzymaj harmonogramy, poczekaj na zakończenie zadań i sesji multicast. Nie uruchamiaj klientów przez PXE w trakcie aktualizacji. W katalogu repozytorium na serwerze Debian amd64 z systemd wykonaj
 
 ```bash
 git pull --ff-only origin main
@@ -142,7 +142,7 @@ Zarejestrowany komputer bez zleconego zadania domyślnie pokazuje **Boot from lo
 
 Sprawdź w **Komputery** adres MAC z menu PXE. Przy braku konsoli ekran może pozostać czarny, choć rejestracja zakończyła się poprawnie. Ręczne **Dodaj komputer** z nazwą i adresem MAC karty Ethernet tworzy wpis bez inwentaryzacji.
 
-Dla standardowego klienta z wydania `lab-6bd66fd` na serwerze Debian 13 amd64 można użyć jądra Debiana z obsługą konsoli EFI. Zaplanuj przerwę w rozruchach i zadaniach. Zmiana dotyczy **wszystkich klientów PXE**. W katalogu aktualnego klonu wykonaj jako root
+Dla standardowego klienta z wydania `lab-a5dcb3b` na serwerze Debian 13 amd64 można użyć jądra Debiana z obsługą konsoli EFI. Zaplanuj przerwę w rozruchach i zadaniach. Zmiana dotyczy **wszystkich klientów PXE**. W katalogu aktualnego klonu wykonaj jako root
 
 ```bash
 apt install cpio xz-utils zstd kmod
@@ -246,14 +246,14 @@ Wbudowana aktualizacja blokuje nowe zadania, wykonuje kopię SQLite, konfiguracj
 
 ## Wybór dysków
 
-Panel z serwera `lab-6bd66fd` nie zawiera tych pól. Użyj kompilacji z gałęzi `main` lub paczki serwera `lab-disks`, jeśli ją masz. Dla tej paczki skopiuj plik na serwer do `/tmp`. Gdy zadania i rozruchy PXE się zakończą, uruchom w katalogu repozytorium jako root
+Wydanie `lab-a5dcb3b` zawiera wybór dysków. Jeśli masz starszą wersję, zaczekaj na zakończenie zadań i rozruchów PXE. W katalogu repozytorium na gałęzi main wykonaj jako root
 
 ```bash
 git pull --ff-only
-bash install.sh --update /tmp/mist-disks-amd64.gz
+bash install.sh --update
 ```
 
-Instalator pobiera bazowy pakiet klienta, sprawdza sumy kontrolne, tworzy kopię bazy i plików oraz restartuje Mist. Zachowuje zweryfikowane jądro i sterowniki z `pxe-uefi.sh`. Po aktualizacji odśwież panel.
+Instalator pobiera serwer i klienta PXE, sprawdza sumy kontrolne, tworzy kopię bazy i plików oraz restartuje Mist. Zachowuje zweryfikowane jądro i sterowniki z `pxe-uefi.sh`. Po aktualizacji odśwież panel.
 
 W **Komputery → Edytuj komputer → Dyski do obrazowania** wybierz dysk źródłowy dla Capture i dysk docelowy dla Deploy. Możesz wskazać ten sam nośnik w obu polach. Porównaj model, pojemność i numer seryjny. **Przywracanie nadpisuje dane na wskazanym celu.** Zapisz ustawienia przed utworzeniem zadania. Każdy odbiorca grupy i multicastu używa własnego celu.
 

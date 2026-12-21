@@ -4,9 +4,9 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 MIST_INSTALL_LIBRARY=1 source ./scripts/install.sh
 
-LAB_TAG=lab-6bd66fd
+LAB_TAG=lab-a5dcb3b
 LAB_ARCHIVE=mist-$LAB_TAG-amd64.tar.gz
-LAB_SHA256=4eb40473ce4e98553e5d8e6ced6bb297c78dc16e148123086afe2c8879db1cc3
+LAB_SHA256=ff07b834fec7a0b1025a6c4a4fc51a79c800b145d8b2b850107d5a2c59167169
 LAB_CLIENT_SHA256=519f1de53b3750aee28a205330ce8103b4a1a717ae05f7d713741e3c4db20269
 
 download_lab() {
@@ -21,15 +21,10 @@ download_lab() {
         die 'Invalid archive SHA256. Refusing to unpack.' 'Błędna suma SHA256. Przerywam przed rozpakowaniem.'
     tar --no-same-owner -xzf "$archive" -C "$TMP_DIR" mist-lab/assets
     MIST_ASSET_DIR="$TMP_DIR/mist-lab/assets"
-    # Both fresh installs and --update use the same verified PXE client.
-    # Remove this overlay when the next full release includes these scripts.
+    # The release already contains the full updated initramfs.
     local initrd=initramfs-mist.cpio.zst
-    msg 'Applying PXE client update (Partclone and host disks)' \
-        'Aktualizuję klienta PXE (Partclone i wybór dysków)'
-    cat "client/initramfs/$LAB_TAG.cpio.zst" >>"$MIST_ASSET_DIR/$initrd"
     [[ $(sha256sum <"$MIST_ASSET_DIR/$initrd") == "$LAB_CLIENT_SHA256  -" ]] || \
         die 'Invalid PXE client checksum.' 'Błędna suma kontrolna klienta PXE.'
-    sed -i "/  initramfs-mist[.]cpio[.]zst$/s/^[0-9a-f]*/$LAB_CLIENT_SHA256/" "$MIST_ASSET_DIR/checksums.txt"
 }
 
 source_packages() {
@@ -80,8 +75,7 @@ case "${1:-}" in
               upgrade_lab "${2:-}" ;;
     --source) shift; main --checkout "$@" </dev/null ;;
     --help|-h) echo 'sudo bash install.sh [--source] [--check | --plan]'
-               echo "sudo bash install.sh --update  (lab-f6b1a61, lab-30eb5e7, lab-042682e, lab-9cd2b17, $LAB_TAG → $LAB_TAG + PXE)"
-               echo 'sudo bash install.sh --update /tmp/mist-disks-amd64.gz'
+               echo "sudo bash install.sh --update  (lab-f6b1a61, lab-30eb5e7, lab-042682e, lab-9cd2b17, lab-6bd66fd, lab-disks → $LAB_TAG)"
                echo 'amd64 • Mist Lab • --source: local build / kompilacja lokalna' ;;
     *) main --lab "$@" </dev/null ;;
 esac

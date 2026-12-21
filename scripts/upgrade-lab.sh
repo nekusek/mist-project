@@ -75,6 +75,7 @@ upgrade_lab() (
     speed_client=a380d3befc49c67004dffee80d9f91250c69b6bad4fe3ed4646ba87325e147c8
     previous_client=ae8845e698ca8ab5592f3d2175d0ea1f82dc443bd2b87920229d82e5ee0ca5bd
     previous_server=4a9f9f4cc1c4550ddaad406f67dcbd40cb74bb78cd5986b6a0f5cbbb1ce26ba5
+    disks_server=cd323e78a6f285cd59017efd32191c444520a5210970053b223659a8923928fd
     uefi_dir=/var/backups/mist-pxe-uefi
     uefi=0
     stopped=0 swapping=0 bin_stage='' boot_stage=''
@@ -84,7 +85,7 @@ upgrade_lab() (
     download_lab
     (cd "$MIST_ASSET_DIR" && sha256sum -c checksums.txt)
     candidate="$MIST_ASSET_DIR/${names[0]}"
-    # Optional prebuilt console/server distributed separately from the base lab archive.
+    # Keep explicit upgrades with the previous standalone lab-disks package compatible.
     if [[ -n ${1:-} ]]; then
         cp -- "$1" "$TMP_DIR/server.gz"
         [[ $(sha256sum <"$TMP_DIR/server.gz") == '55aafb640e1e319e52ebaee24f3875212f9df9720e401c322a96cbe7623ff249  -' ]] ||
@@ -98,6 +99,10 @@ upgrade_lab() (
         uefi=1
         initrd=${names[2]}
         layer=client/initramfs/lab-6bd66fd.cpio.zst
+        # Only append a layer matching the verified release, even in a modified checkout.
+        layer_size=$(stat -c %s "$layer")
+        [[ $layer_size -gt 0 ]] && tail -c "$layer_size" "$MIST_ASSET_DIR/$initrd" | cmp -s - "$layer" ||
+            die "PXE layer differs from the release." "Pliki klienta PXE różnią się od wydania."
         (cd "$uefi_dir" && sha256sum -c original) &&
             (cd "$tftp" && sha256sum -c "$uefi_dir/installed") ||
             die "Modified UEFI files or backup." "Zmienione pliki UEFI lub kopia."
@@ -107,7 +112,7 @@ upgrade_lab() (
                 die "Unknown UEFI file." "Nieznany plik UEFI."
         done
         cp "$tftp/$initrd" "$MIST_ASSET_DIR/$initrd"
-        if ! tail -c "$(stat -c %s "$layer")" "$tftp/$initrd" | cmp -s - "$layer"; then
+        if ! tail -c "$layer_size" "$tftp/$initrd" | cmp -s - "$layer"; then
             cat "$layer" >>"$MIST_ASSET_DIR/$initrd"
         fi
         zstd -qt "$MIST_ASSET_DIR/$initrd"
@@ -119,7 +124,7 @@ upgrade_lab() (
         if ! cmp -s "$file" "$MIST_ASSET_DIR/${names[i]}"; then
             digest=$(sha256sum <"$file")
             [[ $digest == "${old[i]}  -" || $digest == "${classic[i]}  -" || $digest == "${bilingual[i]}  -" ||
-               ( $i == 0 && ( $digest == "$compact_server  -" || $digest == "$previous_server  -" ) ) ||
+               ( $i == 0 && ( $digest == "$compact_server  -" || $digest == "$previous_server  -" || $digest == "$disks_server  -" ) ) ||
                ( $i == 2 && ( $uefi == 1 || $digest == "$previous_client  -" ||
                  $digest == "$display_client  -" || $digest == "$speed_client  -" ) ) ]] ||
                 die "Unknown build or modified file $file" "Nieznana wersja lub zmieniony plik $file"

@@ -30,16 +30,16 @@ Choose **1 Polski** or **2 English**. Run `bash install.sh --plan` for a read-on
 * Accept the suggested OS family or select Debian/Ubuntu, RHEL/Fedora, Arch or Alpine. Mist checks the package manager before installation. Advanced setup also selects the first of 100 multicast UDP ports and, for full source builds, the number of parallel build jobs.
 * Keep the current server address by default. From a local console you can set a static IPv4 address, prefix, gateway and DNS on a simple ifupdown or NetworkManager profile, or switch a simple Netplan DHCP profile to static. Verify the proposed changes. Mist saves the previous network configuration under `/var/backups/mist-network.*` and attempts rollback if activation fails or you do not confirm within 90 seconds. Avoid changing the network over SSH.
 * Choose **1 external** when OPNsense provides DHCP and PXE options, or **2 proxy** when Mist should supply PXE options only. **3 dhcp** requires confirmation by typing `DHCP` and an isolated VLAN with no other DHCP service. Choose a pool that excludes the server, gateway and DNS.
-* The amd64 installer downloads [Mist Lab 6bd66fd](https://github.com/nekusek/mist-project/releases/tag/lab-6bd66fd) (about 39 MiB). It verifies the pinned SHA256 before extraction and checks each file. The server, console and PXE client are prebuilt. To rebuild everything locally, run `sudo bash install.sh --source`. This requires several GB of space and Docker, which may change firewall rules.
+* The amd64 installer downloads [Mist Lab a5dcb3b](https://github.com/nekusek/mist-project/releases/tag/lab-a5dcb3b) (about 39 MiB). It verifies the pinned SHA256 before extraction and checks each file. The server, console and PXE client are prebuilt. To rebuild everything locally, run `sudo bash install.sh --source`. This requires several GB of space and Docker, which may change firewall rules.
 * The terminal keeps the choices and shows progress. Use `NO_COLOR=1` for plain colours or `MIST_PROGRESS=plain` for streaming command output. See `/var/log/mist-install.*` for logs.
 
 **First sign-in on a fresh interactive installation.** Keep the one-time setup code printed in the terminal. Enter `mist` and `password` on the sign-in page, type the code and choose a different password (8–72 bytes). The temporary password alone cannot open a dashboard session. Complete setup on a trusted network because HTTP transmits credentials in clear text. Existing installations and accounts are preserved. For unattended installs, supply a private password via `MIST_ADMIN_PASSWORD_FILE` instead.
 
 ## Upgrade
 
-Supported starting versions are `lab-6bd66fd`, `lab-9cd2b17`, `lab-042682e`, `lab-30eb5e7` and `lab-f6b1a61`.
+Supported starting versions are `lab-disks`, `lab-6bd66fd`, `lab-9cd2b17`, `lab-042682e`, `lab-30eb5e7` and `lab-f6b1a61`.
 
-The release updater targets `lab-6bd66fd`. Existing logins, IP settings and DHCP mode stay unchanged. Local builds labelled `main-…` require a separate migration. Use the Git checkout on the installed Debian systemd server. Pause schedules, finish any pending jobs and keep workstations out of PXE during the restart.
+The release updater targets `lab-a5dcb3b`. Existing logins, IP settings and DHCP mode stay unchanged. Local builds labelled `main-…` require a separate migration. Use the Git checkout on the installed Debian systemd server. Pause schedules, finish any pending jobs and keep workstations out of PXE during the restart.
 
 ```bash
 git pull --ff-only origin main
@@ -56,7 +56,7 @@ A registered, enabled computer and a captured, enabled image are required for de
 
 ### PXE client update
 
-The installer on `main` appends a small, verified initramfs archive to the original `lab-6bd66fd` client for both fresh installs and upgrades. The server version stays the same. Boot clients again via PXE to load the changes. The standalone release archive still contains the original client.
+The release includes the updated PXE client. Reboot workstations via PXE to load it.
 
 Partclone shows throughput, elapsed time and estimated time remaining for [capture](screens/partclone-capture.png) and [restore](screens/partclone-deploy.png). This rate measures partition data before accounting for compression and buffering. Small consoles use text progress.
 
@@ -72,7 +72,7 @@ To verify the replacement scripts against the bundled archive, run `bash client/
 
 Search **Hosts** for the MAC shown in the PXE menu. Registration may complete even when the kernel has no working display console. **Add host** creates a record from a name and a wired MAC without collecting inventory.
 
-On a Debian 13 amd64 server with the standard `lab-6bd66fd` client, you can test the Debian kernel with EFI console support. Pause all boots and jobs first. This change affects **all PXE clients**. Run the following as root from an up-to-date clone.
+On a Debian 13 amd64 server with the standard `lab-a5dcb3b` client, you can test the Debian kernel with EFI console support. Pause all boots and jobs first. This change affects **all PXE clients**. Run the following as root from an up-to-date clone.
 
 ```bash
 apt install cpio xz-utils zstd kmod
@@ -166,14 +166,14 @@ Mist remains licensed under the [GNU General Public License v3.0](../../LICENSE)
 
 ## Disk selection
 
-The `lab-6bd66fd` server predates these settings. Build from `main` or use the separate `lab-disks` server package if available. Copy the package to `/tmp` on the server. Once jobs and PXE boots have finished, run these commands as root from the checkout.
+The disk selectors are included in `lab-a5dcb3b`. On older versions, finish jobs and PXE boots, then run these commands as root in the main checkout.
 
 ```bash
 git pull --ff-only
-bash install.sh --update /tmp/mist-disks-amd64.gz
+bash install.sh --update
 ```
 
-The installer downloads the base client package, checks hashes, backs up the files and database, and restarts Mist. It preserves the verified kernel and drivers from `pxe-uefi.sh`. Reload the console.
+The installer downloads the server and PXE client, checks hashes, backs up the files and database, and restarts Mist. It preserves the verified kernel and drivers from `pxe-uefi.sh`. Reload the console.
 
 In **Computers → Edit Workstation → Imaging disks**, choose the capture source and deployment target. They can be the same disk. Verify the model, capacity and serial number. **Deployment overwrites data on the selected target.** Save before queuing a job. Each group or multicast receiver uses its own target.
 
