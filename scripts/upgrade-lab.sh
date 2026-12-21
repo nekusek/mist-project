@@ -68,6 +68,7 @@ upgrade_lab() (
     compact_server=0854f5d8c6341c7eeffba07d32a5baf26fec5747507c2faefaffdcdd60742593
     # First Partclone display update from 618decb.
     display_client=3001cfe90b11b73c5a75d9138f35be139a177c7ffa5be009189b969875c6d634
+    speed_client=a380d3befc49c67004dffee80d9f91250c69b6bad4fe3ed4646ba87325e147c8
     stopped=0 swapping=0 bin_stage='' boot_stage=''
     TMP_DIR=$(mktemp -d)
     trap lab_finish EXIT
@@ -83,7 +84,7 @@ upgrade_lab() (
             digest=$(sha256sum <"$file")
             [[ $digest == "${old[i]}  -" || $digest == "${classic[i]}  -" || $digest == "${bilingual[i]}  -" ||
                ( $i == 0 && $digest == "$compact_server  -" ) ||
-               ( $i == 2 && $digest == "$display_client  -" ) ]] ||
+               ( $i == 2 && ( $digest == "$display_client  -" || $digest == "$speed_client  -" ) ) ]] ||
                 die "Unknown build or modified file $file" "Nieznana wersja lub zmieniony plik $file"
             changed=1
         fi

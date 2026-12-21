@@ -66,7 +66,22 @@ Compare Partclone averages on the same partition in the same direction. Multiply
 
 Capture tolerates transient heartbeat failures for roughly 90 seconds. Server rejection stops the operation immediately. Restore keeps its two-failure limit. After an interrupted capture, clear any stale job in the console and start a new capture.
 
-To verify the four replacement scripts against the bundled archive, run `bash client/initramfs/lab-overlay.sh --check` with GNU cpio and zstd. After changing them, run the script with `--build` and update `LAB_CLIENT_SHA256` in `install.sh` using the SHA-256 of the original initramfs followed by the overlay. Preserve the digest of any previously distributed client in the updater.
+To verify the replacement scripts against the bundled archive, run `bash client/initramfs/lab-overlay.sh --check` with GNU cpio and zstd. After changing them, run the script with `--build` and update `LAB_CLIENT_SHA256` in `install.sh` using the SHA-256 of the original initramfs followed by the overlay. Preserve the digest of any previously distributed client in the updater.
+
+### Black screen after selecting UEFI registration
+
+Search **Hosts** for the MAC shown in the PXE menu. Registration may complete even when the kernel has no working display console. **Add host** creates a record from a name and a wired MAC without collecting inventory.
+
+On a Debian 13 amd64 server with the standard `lab-6bd66fd` client, you can test the Debian kernel with EFI console support. Pause all boots and jobs first. This change affects **all PXE clients**. Run the following as root from an up-to-date clone.
+
+```bash
+apt install cpio xz-utils zstd kmod
+bash scripts/pxe-uefi.sh
+```
+
+The script copies the running kernel from `/boot`, adds selected matching drivers to the Mist initramfs and backs up the original pair in `/var/backups/mist-pxe-uefi`. The server OS, Mist service, DHCP and iPXE configuration stay unchanged. Boot one workstation without queued jobs, choose **Quick host registration**, look for **Registration successful** and check its MAC in the web console. If it stalls, record the last line and stage (kernel download, device detection, DHCP, inventory or registration request). Check disk and NIC detection before imaging.
+
+Run `bash scripts/pxe-uefi.sh --restore` to roll back and before upgrading Mist. The PXE kernel copy does not track Debian security updates automatically. After rebooting the server into a newer kernel, restore the original pair and run the procedure again.
 
 ### USB keyboard in the UEFI menu
 

@@ -64,8 +64,10 @@ PAYLOAD="$(jq -n --arg board "$BOARD" --argjson disks "$DISKS" \
     '{board_model:$board,disks:$disks,primary_mac:$mac,ip_address:$ip,arch:$arch,boot_mode:$boot,manufacturer:$mfg,product_name:$prod,serial_number:$serial,cpu_model:$cpu,ram_bytes:$ram,disk_model:$dmodel,disk_size_bytes:$dsize,nics:$nics}')"
 
 echo "Registering host ${MIST_ACTIVE_MAC} at ${MIST_SERVER}..."
-curl -fsS -X POST \
+curl -fsS --connect-timeout 5 --max-time 30 -X POST \
     -H "Content-Type: application/json" \
     -H "X-Mist-Agent-Token: ${MIST_AGENT_TOKEN}" \
     -d "${PAYLOAD}" \
-    "${MIST_SERVER}/api/v1/agent/register" | jq .
+    "${MIST_SERVER}/api/v1/agent/register" |
+    jq -es 'if length == 1 and (.[0].id | type) == "number" and .[0].primary_mac then .[0]
+            else error("Invalid registration response") end'

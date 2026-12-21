@@ -138,6 +138,21 @@ Zarejestrowany komputer bez zleconego zadania domyślnie pokazuje **Boot from lo
 2. Wybierz grupę na liście. Sprawdź filtr wyszukiwania. Przyciski **Wdróż na grupie** i **Multicast** obejmują tylko aktywne komputery pasujące do filtra. Dla pojedynczego komputera kliknij **Wdróż** w jego wierszu.
 3. Wybierz obraz, sprawdź nazwy komputerów i ustawienie wybudzania. Potwierdź nadpisanie dopiero po sprawdzeniu listy. Do przechwytywania wybierz jeden komputer źródłowy.
 
+### Czarny ekran po wybraniu rejestracji UEFI
+
+Sprawdź w **Komputery** adres MAC z menu PXE. Przy braku konsoli ekran może pozostać czarny, choć rejestracja zakończyła się poprawnie. Ręczne **Dodaj komputer** z nazwą i adresem MAC karty Ethernet tworzy wpis bez inwentaryzacji.
+
+Dla standardowego klienta z wydania `lab-6bd66fd` na serwerze Debian 13 amd64 można użyć jądra Debiana z obsługą konsoli EFI. Zaplanuj przerwę w rozruchach i zadaniach. Zmiana dotyczy **wszystkich klientów PXE**. W katalogu aktualnego klonu wykonaj jako root
+
+```bash
+apt install cpio xz-utils zstd kmod
+bash scripts/pxe-uefi.sh
+```
+
+Skrypt kopiuje bieżące jądro z `/boot`, wybiera sterowniki z pasującego katalogu modułów i dodaje je do klienta Mist. Zachowuje oryginalną parę plików w `/var/backups/mist-pxe-uefi`. Usługa Mist, system serwera, iPXE i DHCP pozostają bez zmian. Najpierw uruchom jedną stację bez zadań i wybierz **Quick host registration**. Sprawdź komunikat **Registration successful** i adres MAC w panelu. Jeśli rozruch zatrzyma się, zanotuj ostatni komunikat i etap (pobieranie jądra, wykrywanie sprzętu, DHCP, inwentaryzacja lub żądanie rejestracji). Przed obrazowaniem sprawdź, czy wykryto właściwy dysk i kartę sieciową.
+
+Polecenie `bash scripts/pxe-uefi.sh --restore` cofa zmianę. Wykonaj je przed aktualizacją Mist. Kopia jądra PXE nie aktualizuje się sama po aktualizacji Debiana. Aby zastosować nowsze jądro, po restarcie serwera przywróć oryginały i powtórz procedurę.
+
 ### Klawiatura USB w menu UEFI
 
 Jeśli licznik odlicza, ale strzałki nie działają, podłącz zwykłą przewodową klawiaturę bezpośrednio do tylnego portu USB przed włączeniem komputera. Jeśli zatrzymał się też licznik, sprawdź najpierw menu tekstowe. W **Menu PXE** wyłącz na czas testu **Pokaż tło PNG 1024 × 768** i zapisz ustawienia. Zmiana wyglądu obejmuje całą pracownię.

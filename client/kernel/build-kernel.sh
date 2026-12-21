@@ -38,6 +38,11 @@ for option in R8169 IGC VMD BLK_DEV_NVME VIRTIO_BLK SCSI_VIRTIO VMWARE_PVSCSI E1
     grep -Eq "^CONFIG_${option}=[ym]$" .config || { echo "Missing CONFIG_$option" >&2; exit 1; }
 done
 
+# A modular or missing fbcon leaves the UEFI client black before userspace.
+for option in EFI_STUB FB_EFI FRAMEBUFFER_CONSOLE DRM_FBDEV_EMULATION; do
+    grep -qx "CONFIG_${option}=y" .config || { echo "Missing built-in CONFIG_$option" >&2; exit 1; }
+done
+
 make -j"${JOBS}" ARCH=x86_64 bzImage modules
 rm -rf "${OUT_DIR}/modules"
 mkdir -p "${OUT_DIR}/modules"

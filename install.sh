@@ -7,7 +7,7 @@ MIST_INSTALL_LIBRARY=1 source ./scripts/install.sh
 LAB_TAG=lab-6bd66fd
 LAB_ARCHIVE=mist-$LAB_TAG-amd64.tar.gz
 LAB_SHA256=4eb40473ce4e98553e5d8e6ced6bb297c78dc16e148123086afe2c8879db1cc3
-LAB_CLIENT_SHA256=a380d3befc49c67004dffee80d9f91250c69b6bad4fe3ed4646ba87325e147c8
+LAB_CLIENT_SHA256=ae8845e698ca8ab5592f3d2175d0ea1f82dc443bd2b87920229d82e5ee0ca5bd
 
 download_lab() {
     step "Downloading Mist $LAB_TAG (39 MiB) and verifying SHA256" "Pobieranie Mist $LAB_TAG (39 MiB) i weryfikacja SHA256"

@@ -18,11 +18,12 @@ fi
 
 echo 4 > /proc/sys/kernel/printk 2>/dev/null || true
 
+echo "Mist | Linux $(uname -r) | Detecting devices..."
 udevd --daemon
 udevadm trigger --action=add
 udevadm settle --timeout=10 || true
 
-modprobe -a virtio_pci virtio_blk virtio_scsi vmw_pvscsi e1000 sd_mod r8169 igc igb e1000e ixgbe tg3 bnxt_en atlantic virtio_net vmxnet3 hv_netvsc nvme ahci vmd 2>/dev/null || true
+modprobe -a xhci_pci usbhid hid_generic virtio_pci virtio_blk virtio_scsi vmw_pvscsi e1000 sd_mod r8169 igc igb e1000e ixgbe tg3 bnxt_en atlantic virtio_net vmxnet3 hv_netvsc nvme ahci vmd 2>/dev/null || true
 udevadm settle --timeout=5 || true
 
 export BOOTIF=""
@@ -61,10 +62,12 @@ for arg in $(cat /proc/cmdline); do
     esac
 done
 
-echo "=== Mist Project Client Environment ==="
+echo "Mist | ${MIST_TASK_TYPE:-maintenance} | Looking for Ethernet and DHCP..."
 
 if ! source /usr/local/bin/net-detect.sh; then
-    echo "ERROR: No active network interface with link detected."
+    echo "ERROR: No Ethernet link, DHCP lease or connection to Mist within the startup window."
+    ip -br link
+    echo "Server: $MIST_SERVER"
     [ "${MIST_DEBUG}" = "1" ] && exec /bin/bash
     sleep 10
     reboot -f
@@ -73,7 +76,12 @@ fi
 RC=0
 case "${MIST_TASK_TYPE}" in
     register)
+        echo "Mist | Reading hardware inventory..."
         /usr/local/bin/task-register.sh || RC=$?
+        if (( RC == 0 )); then
+            echo "Mist | Registration successful. Rebooting..."
+            sleep 3
+        fi
         ;;
     interactive_register)
         /usr/local/bin/task-interactive-reg.sh || RC=$?
