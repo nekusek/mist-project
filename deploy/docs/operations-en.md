@@ -68,6 +68,19 @@ Capture tolerates transient heartbeat failures for roughly 90 seconds. Server re
 
 To verify the four replacement scripts against the bundled archive, run `bash client/initramfs/lab-overlay.sh --check` with GNU cpio and zstd. After changing them, run the script with `--build` and update `LAB_CLIENT_SHA256` in `install.sh` using the SHA-256 of the original initramfs followed by the overlay. Preserve the digest of any previously distributed client in the updater.
 
+### USB keyboard in the UEFI menu
+
+If the countdown continues but the arrow keys do nothing, plug a wired keyboard into a rear USB port before powering on. If the countdown also stops, try text mode first. Temporarily clear **Render 1024x768 PNG Background** in **PXE Menu** and save. This display change affects the whole lab.
+
+For x64 UEFI with external DHCP and TFTP, try the [optional USB keyboard loader](../../client/ipxe/prebuilt/README.md) on a machine with built-in Ethernet and no queued jobs. This unsigned loader can take over USB controllers and disrupt other USB devices. Run these commands in an up-to-date clone on the Mist server. Adjust the destination for a custom TFTP root.
+
+```bash
+sha256sum -c client/ipxe/prebuilt/SHA256SUMS &&
+sudo install -m 0644 client/ipxe/prebuilt/snponly-usb.efi /var/lib/mist/tftp/snponly-usb.efi
+```
+
+Record the original DHCP boot filename. Set the UEFI x64 filename to `snponly-usb.efi` only for the test MAC address. Keep the existing TFTP server address. If DHCP only supports a network-wide change, use an isolated test network. PXE boot and check the arrow keys. To roll back, restore the previous DHCP filename and boot again.
+
 ## Daily operations
 
 * Registered machines show **Boot from local disk**, **Deploy image** and **Capture image** by default. A new computer also offers quick registration. Restore diagnostics and manual multicast under **PXE menu → Extended menu**. Custom backgrounds override the built-in Mist logo.

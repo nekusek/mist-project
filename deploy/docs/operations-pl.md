@@ -138,6 +138,19 @@ Zarejestrowany komputer bez zleconego zadania domyślnie pokazuje **Boot from lo
 2. Wybierz grupę na liście. Sprawdź filtr wyszukiwania. Przyciski **Wdróż na grupie** i **Multicast** obejmują tylko aktywne komputery pasujące do filtra. Dla pojedynczego komputera kliknij **Wdróż** w jego wierszu.
 3. Wybierz obraz, sprawdź nazwy komputerów i ustawienie wybudzania. Potwierdź nadpisanie dopiero po sprawdzeniu listy. Do przechwytywania wybierz jeden komputer źródłowy.
 
+### Klawiatura USB w menu UEFI
+
+Jeśli licznik odlicza, ale strzałki nie działają, podłącz zwykłą przewodową klawiaturę bezpośrednio do tylnego portu USB przed włączeniem komputera. Jeśli zatrzymał się też licznik, sprawdź najpierw menu tekstowe. W **Menu PXE** wyłącz na czas testu **Pokaż tło PNG 1024 × 768** i zapisz ustawienia. Zmiana wyglądu obejmuje całą pracownię.
+
+Dla UEFI x64 z zewnętrznym DHCP i TFTP można przetestować [wariant z obsługą USB](../../client/ipxe/prebuilt/README.md). Użyj stacji bez oczekujących zadań, z wbudowaną kartą Ethernet. Ten plik EFI jest niepodpisany i może przejąć kontroler USB, co może zakłócić pracę innych urządzeń USB. W aktualnym klonie repozytorium na serwerze Mist wykonaj poniższe polecenia. Jeśli zmieniono katalog TFTP, dostosuj ścieżkę.
+
+```bash
+sha256sum -c client/ipxe/prebuilt/SHA256SUMS &&
+sudo install -m 0644 client/ipxe/prebuilt/snponly-usb.efi /var/lib/mist/tftp/snponly-usb.efi
+```
+
+W DHCP zapisz dotychczasową nazwę pliku startowego. Tylko dla testowego adresu MAC ustaw nazwę pliku UEFI x64 na `snponly-usb.efi`. Pozostaw dotychczasowy adres serwera TFTP. Jeśli DHCP pozwala zmienić plik wyłącznie dla całej sieci, użyj odizolowanej sieci testowej. Uruchom komputer przez PXE i sprawdź strzałki. Aby cofnąć test, przywróć poprzednią nazwę pliku w DHCP i ponów rozruch.
+
 ## Obrazy i magazyny
 
 **Dołączenie nowego dysku lub katalogu w panelu**

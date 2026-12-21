@@ -42,6 +42,14 @@ cat > config/local/console.h <<'EOF'
 #define CONSOLE_VESAFB
 EOF
 
+# Keep native USB opt-in. Taking over a host controller can disrupt other USB devices.
+if [[ "${1:-}" == "--usb-keyboard" ]]; then
+    make -j"${JOBS}" bin-x86_64-efi/snponly--usbkbd.efi EMBED="${SCRIPT_DIR}/chain.ipxe"
+    install -m 0644 bin-x86_64-efi/snponly--usbkbd.efi "${OUT_DIR}/snponly-usb.efi"
+    echo "Built optional UEFI USB keyboard loader in ${OUT_DIR}"
+    exit 0
+fi
+
 make -j"${JOBS}" bin-x86_64-efi/snponly.efi EMBED="${SCRIPT_DIR}/chain.ipxe"
 make -j"${JOBS}" bin-x86_64-efi/ipxe.efi EMBED="${SCRIPT_DIR}/chain.ipxe"
 make -j"${JOBS}" bin-x86_64-pcbios/undionly.kpxe EMBED="${SCRIPT_DIR}/chain.ipxe"
