@@ -59,7 +59,7 @@ Jeśli chcesz najpierw przejrzeć ustawienia bez wprowadzania zmian, przed insta
 
 1. **Sieć** — Wybierz język i potwierdź adres serwera. Jeśli OPNsense przydziela adresy i podaje opcje PXE, wybierz `external`. Jeśli Mist ma podawać tylko opcje PXE, wybierz `proxy`. Tryb `dhcp` uruchamiaj wyłącznie w wydzielonej sieci bez innego serwera DHCP.
 2. **Pierwsze logowanie** — Zapisz jednorazowy kod z terminala. Otwórz adres panelu, zaloguj się danymi `mist` / `password`, podaj kod i ustaw nowe hasło.
-3. **Pierwszy rozruch** — W zakładce **Menu PXE** ustaw osobne hasło dla obsługi pracowni. Uruchom komputer wzorcowy z sieci i zarejestruj go. Przy zewnętrznym DHCP ustaw `next-server` na adres Mist. Dla UEFI x64 wybierz plik `snponly.efi`, a dla starszego BIOS-u `undionly.kpxe`.
+3. **Pierwszy rozruch** — Wybierz **Konfiguracja Mist → Menu PXE** i ustaw osobne hasło dla obsługi pracowni. W wydaniu `lab-a4936e4` otwórz **Menu PXE** bezpośrednio. Uruchom komputer wzorcowy z sieci i zarejestruj go. Przy zewnętrznym DHCP ustaw `next-server` na adres Mist. Dla UEFI x64 wybierz plik `snponly.efi`, a dla starszego BIOS-u `undionly.kpxe`.
 
 **Masz już Mist?** [Sprawdź obsługiwane wersje i sposób aktualizacji](deploy/docs/operations-pl.md#aktualizacja-mist-i-klienta-pxe).
 

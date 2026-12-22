@@ -59,7 +59,7 @@ To preview the configuration without making changes, run `bash install.sh --plan
 
 1. **Network** — Choose your language and confirm the server address. Use `external` if OPNsense provides DHCP and PXE options, or `proxy` if Mist should supply only PXE options. Use `dhcp` only on an isolated network with no other DHCP server.
 2. **First sign-in** — Save the one-time code printed in the terminal. Open the console URL, sign in with `mist` / `password`, enter the code and choose a new password.
-3. **First boot** — Set a separate staff password under **PXE menu**. Boot the reference PC over the network and register it. For external DHCP, point `next-server` at Mist and use `snponly.efi` for x64 UEFI or `undionly.kpxe` for legacy BIOS.
+3. **First boot** — Set a separate staff password under **Mist Configuration → PXE menu**. In `lab-a4936e4`, open **PXE menu** directly. Boot the reference PC over the network and register it. For external DHCP, point `next-server` at Mist and use `snponly.efi` for x64 UEFI or `undionly.kpxe` for legacy BIOS.
 
 **Already running Mist?** [Check supported upgrades and backup steps](deploy/docs/operations-en.md#upgrade).
 

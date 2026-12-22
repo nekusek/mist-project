@@ -12,7 +12,6 @@ import {
   Menu,
   Monitor,
   PlusCircle,
-  Network,
   Package,
   Plus,
   Radio,
@@ -20,7 +19,7 @@ import {
   Search,
   ScrollText,
   HardDrive,
-  Settings as SettingsIcon,
+  Wrench,
   Upload,
   X,
 } from "lucide-react";
@@ -33,10 +32,8 @@ import { AuditLogs } from "./pages/AuditLogs";
 import { Dashboard } from "./pages/Dashboard";
 import { Hosts, type HostAction } from "./pages/Hosts";
 import { Images } from "./pages/Images";
-import { PXEMenu } from "./pages/PXEMenu";
-
 import { Scheduler } from "./pages/Scheduler";
-import { Settings } from "./pages/Settings";
+import { Configuration } from "./pages/Configuration";
 import { Snapins } from "./pages/Snapins";
 import { Tasks } from "./pages/Tasks";
 import type {
@@ -48,7 +45,7 @@ import type {
   DiskImage,
   Host,
   HostGroup,
-  MulticastDefaults,
+  SettingsResponse,
   MulticastSession,
   NetInterfaceInfo,
   NotifyKind,
@@ -65,9 +62,8 @@ type Tab =
   | "snapins"
   | "tasks"
   | "scheduler"
-  | "pxe"
   | "audit"
-  | "settings";
+  | "configuration";
 
 export function App() {
   const [language, setLanguage] = useState<Language>(initialLanguage);
@@ -105,7 +101,7 @@ export function App() {
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [bandwidth, setBandwidth] = useState<BandwidthPoint[]>([]);
   const [interfaces, setInterfaces] = useState<NetInterfaceInfo[]>([]);
-  const [mcastDefaults, setMcastDefaults] = useState<MulticastDefaults | null>(null);
+  const [settings, setSettings] = useState<SettingsResponse | null>(null);
   const [toast, setToast] = useState<{ msg: string; kind: NotifyKind } | null>(null);
 
   useEffect(() => {
@@ -163,7 +159,7 @@ export function App() {
       setAuditLogs(au ?? []);
       setBandwidth(bw ?? []);
       setInterfaces(ifaces ?? []);
-      setMcastDefaults(st.multicast_defaults);
+      setSettings(st);
     } catch (err) {
       notify(err instanceof Error ? err.message : "Failed to refresh data", "error");
     }
@@ -232,9 +228,8 @@ export function App() {
     ["tasks", "Tasks", ListChecks],
     ["scheduler", "Schedule", CalendarClock],
     ["snapins", "Snapins", Package],
-    ["pxe", "PXE menu", Network],
+    ["configuration", "Mist Configuration", Wrench],
     ["audit", "Activity log", ScrollText],
-    ["settings", "Settings", SettingsIcon],
   ] as const;
   const actions = [
     ["hosts", "new", "Add host", PlusCircle],
@@ -286,24 +281,22 @@ export function App() {
           <Brand />
         </button>
         <nav aria-label={tr("Navigation")}>
-          {nav
-            .filter(([id]) => id !== "settings" || admin)
-            .map(([id, label, Icon], index) => (
-              <Fragment key={id}>
-                {[0, 3, 6].includes(index) && (
-                  <h3>{tr(index === 0 ? "Workspace" : index === 3 ? "Operations" : "System")}</h3>
-                )}
-                <button
-                  title={tr(label)}
-                  aria-current={tab === id ? "page" : undefined}
-                  onClick={() => navigate(id)}
-                >
-                  <Icon />
-                  {tr(label)}
-                  {id === "tasks" && activeCount > 0 && <b>{activeCount}</b>}
-                </button>
-              </Fragment>
-            ))}
+          {nav.map(([id, label, Icon], index) => (
+            <Fragment key={id}>
+              {[0, 3, 6].includes(index) && (
+                <h3>{tr(index === 0 ? "Workspace" : index === 3 ? "Operations" : "System")}</h3>
+              )}
+              <button
+                title={tr(label)}
+                aria-current={tab === id ? "page" : undefined}
+                onClick={() => navigate(id)}
+              >
+                <Icon />
+                {tr(label)}
+                {id === "tasks" && activeCount > 0 && <b>{activeCount}</b>}
+              </button>
+            </Fragment>
+          ))}
         </nav>
         <div className="rail-foot">
           <details className="health">
@@ -467,7 +460,7 @@ export function App() {
               key={visit}
               intent={intent}
               interfaces={interfaces}
-              defaults={mcastDefaults}
+              defaults={settings?.multicast_defaults ?? null}
               hosts={jump ? hosts.filter((h) => h.name === jump.name) : hosts}
               images={images}
               snapins={snapins}
@@ -499,9 +492,21 @@ export function App() {
               onNotify={notify}
             />
           )}
-          {tab === "pxe" && <PXEMenu onNotify={notify} images={images} />}
+          {tab === "configuration" && (
+            <Configuration
+              admin={admin}
+              username={username}
+              version={dashboard?.version || auth.version}
+              settings={settings}
+              services={dashboard?.services ?? []}
+              interfaces={interfaces}
+              images={images}
+              logs={auditLogs}
+              onNotify={notify}
+              onRefresh={refreshAll}
+            />
+          )}
           {tab === "audit" && <AuditLogs logs={auditLogs} />}
-          {tab === "settings" && admin && <Settings interfaces={interfaces} onNotify={notify} />}
         </main>
       </div>
       {toast && (

@@ -1,45 +1,88 @@
 import { tr } from "../i18n";
 import { useEffect, useState } from "react";
-import { KeyRound, Plus, RefreshCw, Save, Sparkles, Trash2, Users } from "lucide-react";
+import { KeyRound, Plus, RefreshCw, Save, Sparkles, Trash2 } from "lucide-react";
 import { api } from "../api/client";
+import { ConfigGroup, ConfigGroups, ConfigPanel } from "../components/ConfigPanels";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { Modal } from "../components/Modal";
 import type { NetInterfaceInfo, NotifyFn, ReleaseInfo, SettingsResponse, User } from "../types";
 
-interface Props {
+interface ServerProps {
+  data: SettingsResponse;
   interfaces: NetInterfaceInfo[];
   onNotify: NotifyFn;
+  onRefresh: () => void;
 }
 
-export function Settings({ interfaces, onNotify }: Props) {
-  const [data, setData] = useState<SettingsResponse | null>(null);
-  const [publicURL, setPublicURL] = useState("");
-  const [mcastIface, setMcastIface] = useState("");
-  const [minReceivers, setMinReceivers] = useState("1");
-  const [maxWaitSec, setMaxWaitSec] = useState("120");
-  const [maxBitrate, setMaxBitrate] = useState("");
-  const [ttl, setTTL] = useState("1");
+export function ServerSettings({ data, interfaces, onNotify, onRefresh }: ServerProps) {
+  const [saving, setSaving] = useState(false);
+  const [values, setValues] = useState(() => ({
+    public_url: data.public_url,
+    max_active_tasks: data.settings.max_active_tasks || "100",
+    mcast_interface: data.multicast_defaults.interface,
+    mcast_min_receivers: String(data.multicast_defaults.min_receivers),
+    mcast_max_wait_sec: String(data.multicast_defaults.max_wait_sec),
+    mcast_max_bitrate: data.multicast_defaults.max_bitrate,
+    mcast_ttl: String(data.multicast_defaults.ttl),
+  }));
 
-  const [release, setRelease] = useState<ReleaseInfo | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [applying, setApplying] = useState(false);
-  const [stage, setStage] = useState("");
-  useEffect(() => {
-    if (!applying) return;
-    const id = window.setInterval(() => {
-      api
-        .updateProgress()
-        .then((v) => setStage(v.stage))
-        .catch(() => setStage(tr("Waiting for service")));
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [applying]);
-  const [confirmUpdate, setConfirmUpdate] = useState(false);
+  const field = (name: keyof typeof values) => ({
+    value: values[name],
+    name,
+    onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+      setValues({ ...values, [name]: event.target.value }),
+  });
 
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await api.updateSettings(values);
+      onNotify(tr("Settings saved"));
+      onRefresh();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : tr("Failed to save settings"), "error");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="cfg-stack" onSubmit={save}>
+      <ConfigGroups title="Mist Settings">
+        <ConfigGroup title="General settings" initial>
+          <label>{tr("Server Public URL")}<input type="url" required {...field("public_url")} /></label>
+          <label>{tr("Maximum active unicast and capture jobs")}
+            <input type="number" min={1} max={1000} required {...field("max_active_tasks")} />
+          </label>
+        </ConfigGroup>
+        <ConfigGroup title="Multicast settings">
+          <label>{tr("Default Multicast Interface")}
+            <select {...field("mcast_interface")}>
+              <option value="">{tr("Auto")}</option>
+              {values.mcast_interface && !interfaces.some((i) => i.name === values.mcast_interface) && (
+                <option value={values.mcast_interface}>{values.mcast_interface}</option>
+              )}
+              {interfaces.map((i) => <option key={i.name} value={i.name}>{i.name}</option>)}
+            </select>
+          </label>
+          <label>{tr("Default Bitrate Limit")}<input placeholder={tr("e.g. 900m or empty")} {...field("mcast_max_bitrate")} /></label>
+          <label>{tr("Min Receivers")}<input type="number" min={1} required {...field("mcast_min_receivers")} /></label>
+          <label>{tr("Max Wait (s)")}<input type="number" min={10} required {...field("mcast_max_wait_sec")} /></label>
+          <label>{tr("Default TTL")}<input type="number" min={1} max={64} required {...field("mcast_ttl")} /></label>
+        </ConfigGroup>
+      </ConfigGroups>
+      <div className="cfg-actions">
+        <button type="submit" className="primary" disabled={saving}><Save size={16} />{tr("Save Settings")}</button>
+      </div>
+    </form>
+  );
+}
+
+export function Accounts({ username, onNotify }: { username: string; onNotify: NotifyFn }) {
   const [users, setUsers] = useState<User[]>([]);
   const [userModal, setUserModal] = useState(false);
   const [role, setRole] = useState("admin");
-  const [limit, setLimit] = useState("100");
   const [newUsername, setNewUsername] = useState("");
   const [newPassword, setNewPassword] = useState("");
 
@@ -47,290 +90,56 @@ export function Settings({ interfaces, onNotify }: Props) {
   const [pwVal, setPwVal] = useState("");
   const [confirmDeleteUser, setConfirmDeleteUser] = useState<User | null>(null);
 
-  const loadAll = async () => {
-    const [res, us] = await Promise.all([api.settings(), api.listUsers()]);
-    setData(res);
-    setLimit(res.settings.max_active_tasks || "100");
-    setPublicURL(res.public_url);
-    setMcastIface(res.multicast_defaults.interface);
-    setMinReceivers(String(res.multicast_defaults.min_receivers));
-    setMaxWaitSec(String(res.multicast_defaults.max_wait_sec));
-    setMaxBitrate(res.multicast_defaults.max_bitrate);
-    setTTL(String(res.multicast_defaults.ttl));
-    setUsers(us ?? []);
-  };
-
-  useEffect(() => {
-    void loadAll();
-  }, []);
-
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const [loading, setLoading] = useState(true);
+  async function loadUsers() {
     try {
-      await api.updateSettings({
-        public_url: publicURL,
-        max_active_tasks: limit,
-        mcast_interface: mcastIface,
-        mcast_min_receivers: minReceivers,
-        mcast_max_wait_sec: maxWaitSec,
-        mcast_max_bitrate: maxBitrate,
-        mcast_ttl: ttl,
-      });
-      onNotify(tr("Settings saved"));
+      setUsers((await api.listUsers()) ?? []);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : tr("Failed to save settings"), "error");
-    }
-  };
-
-  const checkUpdates = async () => {
-    setChecking(true);
-    try {
-      setRelease(await api.checkUpdates());
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : tr("Update check failed"), "error");
+      onNotify(err instanceof Error ? err.message : tr("Could not load accounts."), "error");
     } finally {
-      setChecking(false);
+      setLoading(false);
     }
-  };
-
-  const applyUpdate = async () => {
-    setConfirmUpdate(false);
-    setStage(tr("Checking release"));
-    setApplying(true);
-    try {
-      const info = await api.applyUpdate();
-      setRelease(info);
-      onNotify(
-        tr("Installed {0}. Restart requested. Check the version after reconnecting.", info.latest_version),
-        "info",
-      );
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : tr("Update failed"), "error");
-    } finally {
-      setApplying(false);
-    }
-  };
+  }
+  useEffect(() => { void loadUsers(); }, []);
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold tracking-tight">{tr("Settings, Users & Updates")}</h2>
-        <p className="text-xs text-slate-500">
-          {tr("Configure network defaults, administrator accounts, and GitHub Releases updates.")}
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-        <form
-          onSubmit={save}
-          className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-xs"
-        >
-          <h3 className="font-semibold text-base">{tr("Server & Multicast Defaults")}</h3>
-
-          <div>
-            <label className="block text-xs font-medium mb-1">{tr("Server Public URL")}</label>
-            <input
-              value={publicURL}
-              onChange={(e) => setPublicURL(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium mb-1">{tr("Default Multicast Interface")}</label>
-              <select
-                value={mcastIface}
-                onChange={(e) => setMcastIface(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
-              >
-                <option value="">{tr("Auto")}</option>
-                {interfaces.map((i) => (
-                  <option key={i.name} value={i.name}>
-                    {i.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium mb-1">{tr("Default Bitrate Limit")}</label>
-              <input
-                value={maxBitrate}
-                onChange={(e) => setMaxBitrate(e.target.value)}
-                placeholder={tr("e.g. 900m or empty")}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm font-mono"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label className="block text-xs font-medium mb-1">{tr("Min Receivers")}</label>
-              <input
-                type="number"
-                min={1}
-                value={minReceivers}
-                onChange={(e) => setMinReceivers(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium mb-1">{tr("Max Wait (s)")}</label>
-              <input
-                type="number"
-                min={10}
-                value={maxWaitSec}
-                onChange={(e) => setMaxWaitSec(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium mb-1">{tr("Default TTL")}</label>
-              <input
-                type="number"
-                min={1}
-                max={64}
-                value={ttl}
-                onChange={(e) => setTTL(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
-              />
-            </div>
-          </div>
-
-          <label className="block text-xs">
-            {tr("Maximum active unicast and capture jobs")}{" "}
-            <input
-              className="field mt-1"
-              value={limit}
-              type="number"
-              min={1}
-              max={1000}
-              required
-              onChange={(e) => setLimit(e.target.value)}
-            />
-          </label>
-          <button
-            type="submit"
-            className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 text-sm font-medium cursor-pointer"
-          >
-            <Save className="w-4 h-4" /> {tr("Save Settings")}{" "}
-          </button>
-        </form>
-
-        <div className="space-y-6">
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-xs">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Users className="w-4 h-4 text-indigo-500" />
-                <h3 className="font-semibold text-base">{tr("Administrator Accounts")}</h3>
-              </div>
-              <button
-                onClick={() => {
-                  setNewUsername("");
-                  setNewPassword("");
-                  setUserModal(true);
-                }}
-                className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 text-white px-3 py-1.5 text-xs font-medium cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" /> {tr("Add User")}{" "}
-              </button>
-            </div>
-
-            <div className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
-              {users.map((u) => (
-                <div key={u.id} className="py-2.5 flex items-center justify-between">
-                  <div>
-                    <span className="font-semibold text-sm">{u.username}</span>
-                    <span className="ml-2 px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-500 font-mono text-[10px] uppercase">
-                      {tr(u.role)}
-                    </span>
-                  </div>
+    <div className="cfg-stack">
+      <ConfigPanel title="Administrator Accounts">
+        <table>
+          <thead><tr><th>{tr("Username")}</th><th>{tr("Role")}</th><th>{tr("Actions")}</th></tr></thead>
+          <tbody>
+            {users.map((u) => (
+              <tr key={u.id}>
+                <td>{u.username}</td>
+                <td>{tr(u.role)}</td>
+                <td>
                   <div className="flex items-center gap-1">
-                    <button
-                      onClick={() => {
-                        setPwUser(u);
-                        setPwVal("");
-                      }}
-                      className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 cursor-pointer"
-                      title={tr("Change password")}
-                    >
-                      <KeyRound className="w-3.5 h-3.5" />
+                    <button className="tool" title={tr("Change password")}
+                      onClick={() => {setPwUser(u); setPwVal("");}}>
+                      <KeyRound />
                     </button>
-                    {users.length > 1 && (
-                      <button
-                        onClick={() => setConfirmDeleteUser(u)}
-                        className="p-1.5 rounded-lg hover:bg-rose-500/10 text-rose-500 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
+                    {u.username !== username && (
+                      <button className="tool" title={tr("Delete User {0}", u.username)}
+                        onClick={() => setConfirmDeleteUser(u)}>
+                        <Trash2 />
                       </button>
                     )}
                   </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 shadow-xs">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="font-semibold text-base">{tr("Software Updates")}</h3>
-                <p className="text-xs text-slate-500">
-                  GitHub Releases ({data?.github_repo ?? "nekusek/mist-project"}
-                  {tr(") with SHA256 verification")}
-                </p>
-              </div>
-              <button
-                onClick={checkUpdates}
-                disabled={checking}
-                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 px-3 py-1.5 text-xs font-medium cursor-pointer"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${checking ? "motion-safe:animate-spin" : ""}`} />{" "}
-                {tr("Check Updates")}{" "}
-              </button>
-            </div>
-
-            {release ? (
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 text-xs">
-                <div className="flex justify-between">
-                  <span className="text-slate-500">{tr("Current Version")}</span>
-                  <span className="font-mono font-semibold">{release.current_version}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-500">{tr("Latest Release")}</span>
-                  <span className="font-mono font-semibold">{release.latest_version}</span>
-                </div>
-                {release.release_notes && (
-                  <details>
-                    <summary>{tr("Release notes")}</summary>
-                    <p className="whitespace-pre-wrap mt-2">{release.release_notes}</p>
-                  </details>
-                )}
-                {release.update_available ? (
-                  <button
-                    onClick={() => setConfirmUpdate(true)}
-                    disabled={applying}
-                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white py-2 text-sm font-medium cursor-pointer"
-                  >
-                    <Sparkles className="w-4 h-4" />
-                    {applying ? stage : tr("Update to {0}", release.latest_version)}
-                  </button>
-                ) : (
-                  <p className="text-emerald-600 dark:text-emerald-400">
-                    {release.current_version === "dev"
-                      ? tr("Development build. Automatic installation is disabled.")
-                      : tr("No newer release available.")}
-                  </p>
-                )}
-              </div>
-            ) : (
-              <p className="text-xs text-slate-500">
-                {tr('Click "Check Updates" to query GitHub Releases for a newer version.')}
-              </p>
-            )}
-          </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {loading && <p className="cfg-message">{tr("Reading server status…")}</p>}
+        <div className="cfg-actions">
+          <button className="primary" onClick={() => {
+            setNewUsername("");
+            setNewPassword("");
+            setRole("admin");
+            setUserModal(true);
+          }}><Plus size={16} />{tr("Add User")}</button>
         </div>
-      </div>
-
+      </ConfigPanel>
       <Modal title={tr("Create Account")} open={userModal} onClose={() => setUserModal(false)}>
         <form
           onSubmit={async (e) => {
@@ -339,7 +148,7 @@ export function Settings({ interfaces, onNotify }: Props) {
               await api.createUser(newUsername, newPassword, role);
               onNotify(tr('User "{0}" created', newUsername));
               setUserModal(false);
-              void loadAll();
+              void loadUsers();
             } catch (err) {
               onNotify(err instanceof Error ? err.message : tr("Failed to create user"), "error");
             }
@@ -347,7 +156,7 @@ export function Settings({ interfaces, onNotify }: Props) {
           className="space-y-3"
         >
           <div>
-            <label className="block text-xs font-medium mb-1">{tr("Username")}</label>
+            <label className="block text-xs font-medium mb-1">{tr("Role")}</label>
             <select
               className="field mb-2"
               value={role}
@@ -357,7 +166,9 @@ export function Settings({ interfaces, onNotify }: Props) {
               <option value="admin">{tr("Administrator")}</option>
               <option value="viewer">{tr("Read only")}</option>
             </select>
+            <label htmlFor="account-name" className="block text-xs font-medium mb-1">{tr("Username")}</label>
             <input
+              id="account-name"
               required
               value={newUsername}
               onChange={(e) => setNewUsername(e.target.value)}
@@ -444,14 +255,14 @@ export function Settings({ interfaces, onNotify }: Props) {
       <ConfirmModal
         open={!!confirmDeleteUser}
         title={tr("Delete User {0}", confirmDeleteUser?.username ?? "")}
-        message={tr("Remove this administrator account?")}
+        message={tr("Remove this user account?")}
         onCancel={() => setConfirmDeleteUser(null)}
         onConfirm={async () => {
           if (!confirmDeleteUser) return;
           try {
             await api.deleteUser(confirmDeleteUser.id);
             onNotify(tr('Deleted user "{0}"', confirmDeleteUser.username));
-            void loadAll();
+            void loadUsers();
           } catch (err) {
             onNotify(err instanceof Error ? err.message : tr("Failed to delete user"), "error");
           } finally {
@@ -459,7 +270,92 @@ export function Settings({ interfaces, onNotify }: Props) {
           }
         }}
       />
+    </div>
+  );
+}
 
+interface UpdateProps {
+  version: string;
+  repo?: string;
+  onNotify: NotifyFn;
+}
+
+export function Updates({ version, repo, onNotify }: UpdateProps) {
+  const [release, setRelease] = useState<ReleaseInfo | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [applying, setApplying] = useState(false);
+  const [stage, setStage] = useState("");
+  useEffect(() => {
+    if (!applying) return;
+    const id = window.setInterval(() => {
+      api
+        .updateProgress()
+        .then((v) => setStage(v.stage))
+        .catch(() => setStage(tr("Waiting for service")));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [applying]);
+  const [confirmUpdate, setConfirmUpdate] = useState(false);
+
+  const checkUpdates = async () => {
+    setChecking(true);
+    try {
+      setRelease(await api.checkUpdates());
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : tr("Update check failed"), "error");
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const applyUpdate = async () => {
+    setConfirmUpdate(false);
+    setStage(tr("Checking release"));
+    setApplying(true);
+    try {
+      const info = await api.applyUpdate();
+      setRelease(info);
+      onNotify(
+        tr("Installed {0}. Restart requested. Check the version after reconnecting.", info.latest_version),
+        "info",
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : tr("Update failed"), "error");
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  return (
+    <div className="cfg-stack">
+      <ConfigPanel title="Software Updates">
+        <dl className="cfg-info">
+          <div><dt>{tr("Current Version")}</dt><dd><code>{version}</code></dd></div>
+          <div><dt>GitHub Releases</dt><dd>{repo || "nekusek/mist-project"}</dd></div>
+          {release && <div><dt>{tr("Latest Release")}</dt><dd>{release.latest_version}</dd></div>}
+        </dl>
+        <div className="cfg-actions">
+          <button className="secondary" onClick={checkUpdates} disabled={checking || applying}>
+            <RefreshCw size={15} className={checking ? "motion-safe:animate-spin" : ""} />{tr("Check Updates")}
+          </button>
+        </div>
+        {release?.release_notes && (
+          <details className="cfg-message">
+            <summary>{tr("Release notes")}</summary>
+            <p className="whitespace-pre-wrap mt-2">{release.release_notes}</p>
+          </details>
+        )}
+        {release && (release.update_available ? (
+          <div className="cfg-actions">
+            <button onClick={() => setConfirmUpdate(true)} disabled={applying || checking} className="primary">
+              <Sparkles size={16} />{applying ? stage : tr("Update to {0}", release.latest_version)}
+            </button>
+          </div>
+        ) : (
+          <p className="cfg-message">{tr(release.current_version === "dev"
+            ? "Development build. Automatic installation is disabled." : "No newer release available.")}</p>
+        ))}
+      </ConfigPanel>
       <ConfirmModal
         open={confirmUpdate}
         title={tr("Install Update {0}", release?.latest_version ?? "")}

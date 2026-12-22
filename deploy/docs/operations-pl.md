@@ -93,7 +93,7 @@ sudo bash install.sh --update
 
 Skrypt sprawdza poprzednie pliki i kolejkę. Po potwierdzeniu tworzy w `/var/backups/mist-*` kopię bazy, konfiguracji i trzech wymienianych plików. Sprawdza kopię bazy i podmienia serwer, plik rozruchowy BIOS oraz initramfs. Przy nieudanym starcie próbuje przywrócić poprzednie pliki i uruchomić usługę. Obrazy pozostają na miejscu. Własne kompilacje i zmodyfikowane pliki wymagają osobnej migracji.
 
-Odśwież panel przez Ctrl+F5. Otwórz **Menu PXE**, zaznacz **Pokaż „Deploy image”**, wprowadź **Hasło PXE** i kliknij **Zapisz menu PXE**. Wybierz 10–72 znaki dostępne na klawiaturze USA, bez spacji. Jeśli nadal używasz starego PIN-u, zmień go na osobne hasło. Aktualizacja zachowuje dotychczasowe hasło. Przekaż osobne hasło wyłącznie upoważnionym pracownikom. Bez hasła ręczne wdrożenia są zablokowane.
+Odśwież panel przez Ctrl+F5. Otwórz **Konfiguracja Mist → Menu PXE** (w wydaniu `lab-a4936e4` bezpośrednio **Menu PXE**), zaznacz **Pokaż „Deploy image”**, wprowadź **Hasło PXE** i kliknij **Zapisz menu PXE**. Wybierz 10–72 znaki dostępne na klawiaturze USA, bez spacji. Jeśli nadal używasz starego PIN-u, zmień go na osobne hasło. Aktualizacja zachowuje dotychczasowe hasło. Przekaż osobne hasło wyłącznie upoważnionym pracownikom. Bez hasła ręczne wdrożenia są zablokowane.
 
 Na włączonym w ewidencji, zarejestrowanym komputerze wybierz **Deploy image**, wpisz hasło i zatwierdź przez Ctrl+X. Wybierz dostępny, przechwycony obraz i potwierdź nadpisanie dysku lub partycji. Po sprawdzeniu hasła serwer udziela jednorazowej zgody na 90 sekund dla danego komputera, adresu IP i operacji. Hasło jest też wymagane do ręcznego przechwytywania obrazu i dołączania do multicastu. Obraz przypisujesz w panelu. Rejestracja PXE nie udostępnia listy obrazów.
 
@@ -137,6 +137,16 @@ systemctl restart mist-pxe
 ```
 
 W instalacji korzystającej z odrębnego szkolnego dnsmasq przejrzyj wygenerowaną treść i zachowaj własną usługę. Nie uruchamiaj drugiej instancji na zajętym porcie. Zmiana URL w panelu nie aktualizuje sprzętu, dzierżaw ani konfiguracji zewnętrznego DHCP.
+
+## Konfiguracja Mist w wersji źródłowej
+
+W sekcji **System** wybierz **Konfiguracja Mist**. Na stronie głównej sprawdzisz wersję serwera, stan usług i adresy interfejsów sieciowych.
+
+- **Ustawienia Mist** obejmują adres serwera, limit zadań i parametry multicastu.
+- W **Menu PXE** wybierz widoczne pozycje i użyj strzałek w podglądzie, aby zmienić ich kolejność. Kliknij **Zapisz menu PXE**. W sekcji **Zapisany skrypt iPXE** sprawdzisz wynik.
+- Administrator może też zarządzać kontami i sprawdzać aktualizacje. Konto tylko do odczytu ma dostęp do strony głównej, podglądu menu PXE i dziennika zdarzeń.
+
+Przełączanie zakładek w obrębie konfiguracji zachowuje niezapisane zmiany formularzy ustawień serwera i PXE. Przed opuszczeniem konfiguracji zapisz każdy formularz osobno.
 
 ## Krótkie menu PXE i wdrażanie grupowe
 
@@ -253,7 +263,7 @@ systemctl status mist --no-pager
 
 `preflight` wykonuje migracje na wskazanym pliku. Zawsze wskazuj kopię. Stare konfiguracje mogą wymagać uzgodnienia portów, ustawienia `pxe_interface` i `pxe_mode` oraz korekty DHCP. Zrób też kopię własnych jednostek usług i plików dnsmasq. Porównaj nowe definicje z własnymi przed zmianą. Instalator nie zastępuje istniejącej konfiguracji. Zweryfikuj liczbę hostów, sal, obrazów i działanie klienta, zanim odblokujesz PXE.
 
-Dla późniejszych zgodnych wydań z wersją `vX.Y.Z` użyj Settings & Users albo `sudo mist -config /etc/mist/config.json update`. Mechanizm wymaga nowszego stabilnego tagu w skonfigurowanym repozytorium, kanonicznych adresów GitHub, metadanych digest i zgodności z checksums.txt. Weryfikacja opiera się na zaufaniu do GitHub i wybranego repozytorium. Dodatkowo sprawdź atestację np. `gh attestation verify PLIK --repo nekusek/mist-project` dla wydań zawierających atestacje. Kompilacja dev wymaga ręcznego wdrożenia. Usługi i własne zmiany sieciowe aktualizuj oddzielnie.
+Dla późniejszych zgodnych wydań z wersją `vX.Y.Z` wybierz **Konfiguracja Mist → Aktualizacje oprogramowania** albo użyj `sudo mist -config /etc/mist/config.json update`. Mechanizm wymaga nowszego stabilnego tagu w skonfigurowanym repozytorium, kanonicznych adresów GitHub, metadanych digest i zgodności z checksums.txt. Weryfikacja opiera się na zaufaniu do GitHub i wybranego repozytorium. Dodatkowo sprawdź atestację np. `gh attestation verify PLIK --repo nekusek/mist-project` dla wydań zawierających atestacje. Kompilacja dev wymaga ręcznego wdrożenia. Usługi i własne zmiany sieciowe aktualizuj oddzielnie.
 
 Wbudowana aktualizacja blokuje nowe zadania, wykonuje kopię SQLite, konfiguracji i plików startowych w katalogu `backup-*` wewnątrz `data_dir` i testuje migracje na odrębnej kopii. Przy błędzie podmiany plików lub zlecenia restartu próbuje odtworzyć pliki. Kontroluj dziennik i `/api/v1/health` po restarcie. Brak automatycznego wycofania po późniejszym błędzie rozruchu.
 

@@ -48,7 +48,7 @@ sudo bash install.sh --update
 
 This checks the previous binaries, the queue and multicast sessions. It backs up SQLite, configuration and the three replaced files under `/var/backups/mist-*`. It tests a database copy and restarts Mist. A failed startup check triggers a rollback of the binaries. Image storage stays in place. Custom builds require a separate migration.
 
-Reload with Ctrl+F5. Under **PXE menu**, enable **Show Deploy image** and save a separate **PXE password** (10–72 printable US keyboard characters, no spaces). If you previously used a PIN, replace it now. The previous PIN continues working until you change it. Clearing access disables manual imaging. Assign images from the console, not during public registration.
+Reload with Ctrl+F5. Under **Mist Configuration → PXE menu** (directly **PXE menu** in `lab-a4936e4`), enable **Show Deploy image** and save a separate **PXE password** (10–72 printable US keyboard characters, no spaces). If you previously used a PIN, replace it now. The previous PIN continues working until you change it. Clearing access disables manual imaging. Assign images from the console, not during public registration.
 
 A registered, enabled computer and a captured, enabled image are required for deployment. Select **Deploy image**, enter the staff password and press Ctrl+X. Select the image and confirm the overwrite. Capture and multicast use the same password. The server issues a single-use ticket for the current host, IP and action, valid for 90 seconds. Tasks already authorized by an administrator or schedule retain unattended boot.
 
@@ -124,6 +124,16 @@ sudo install -m 0644 client/ipxe/prebuilt/snponly-usb.efi /var/lib/mist/tftp/snp
 ```
 
 Record the original DHCP boot filename. Set the UEFI x64 filename to `snponly-usb.efi` only for the test MAC address. Keep the existing TFTP server address. If DHCP only supports a network-wide change, use an isolated test network. PXE boot and check the arrow keys. To roll back, restore the previous DHCP filename and boot again.
+
+## Mist Configuration in the source build
+
+Open **System → Mist Configuration** to check the server version, service status and network addresses.
+
+- **Mist Settings** contains the public server URL, task limit and multicast settings.
+- In **PXE menu**, choose which entries to show and use the preview arrows to reorder them. Select **Save PXE Menu** and check the result under **Saved iPXE script**.
+- Administrators can also manage accounts and check for updates. Read-only users can view the configuration home page, PXE menu and activity log.
+
+Switching sections within configuration keeps unsaved edits to the server and PXE forms. Save each form separately before leaving configuration.
 
 ## Daily operations
 

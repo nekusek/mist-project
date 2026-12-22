@@ -1,0 +1,182 @@
+.configuration {
+  --cfg-blue: #2a689d;
+  --cfg-tint: #e3f2fa;
+  --cfg-ink: #23597e;
+  --cfg-border: #b6d6e8;
+  font-size: 13px;
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--cfg-border);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  container-type: inline-size;
+}
+.dark .configuration {
+  --cfg-blue: #234b75;
+  --cfg-tint: #1d3650;
+  --cfg-ink: #bcdefd;
+  --cfg-border: #32506b;
+}
+.configuration > h1 {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 9px;
+  padding: 14px;
+  border-radius: 7px 7px 0 0;
+  background: linear-gradient(#ffffff0e, transparent), var(--cfg-blue);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 550;
+  letter-spacing: -.025em;
+}
+.cfg-layout {
+  display: grid;
+  grid-template-columns: clamp(204px, 23%, 258px) minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+  padding: 20px;
+}
+.cfg-layout aside {
+  position: sticky;
+  top: 16px;
+  display: grid;
+  gap: 16px;
+}
+.cfg-layout nav, .cfg-links, .cfg-panel {
+  border-radius: 5px;
+  border: 1px solid var(--cfg-border);
+  min-width: 0;
+}
+.cfg-layout nav button, .cfg-links a {
+  width: 100%;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  text-align: left;
+  padding: 12px;
+  color: var(--cfg-ink);
+  font-weight: 500;
+  line-height: 1.4;
+}
+.cfg-layout nav button + button, .cfg-links a + a { border-top: 1px solid var(--line); }
+.cfg-layout nav button:first-child { border-radius: 4px 4px 0 0; }
+.cfg-layout nav button:last-child { border-radius: 0 0 4px 4px; }
+.cfg-layout nav button[aria-current] {
+  background: var(--cfg-blue);
+  color: white;
+}
+.cfg-layout nav button:hover:not([aria-current]), .cfg-links a:hover { background: var(--cfg-tint); }
+.cfg-links a { font-size: 12px; color: var(--label); }
+.cfg-links svg:last-child { margin-left: auto; opacity: .7; }
+.cfg-content, .cfg-content > *, .cfg-panel, .cfg-fields fieldset { min-width: 0; }
+.cfg-content { overflow-wrap: anywhere; }
+.cfg-stack, .cfg-pxe { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+.cfg-heading {
+  position: relative;
+  padding: 10px 32px;
+  text-align: center;
+  background: var(--cfg-tint);
+  color: var(--cfg-ink);
+  font-weight: 600;
+  font-size: 14px;
+  list-style: none;
+  border-radius: 4px;
+}
+.cfg-heading svg { position: absolute; top: calc(50% - 8px); right: 12px; }
+.cfg-panel[open] > summary svg { transform: rotate(180deg); }
+.cfg-panel summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+.cfg-info > div, .cfg-fields label:not(.cfg-check, .secondary) {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 37%) minmax(0, 1fr);
+  gap: 15px;
+  padding: 10px 16px;
+}
+.cfg-info dt { color: var(--label); }
+.cfg-info > div + div, .cfg-fields label + label { border-top: 1px solid var(--line); }
+.cfg-info dd { font-weight: 550; }
+.configuration code { font-size: 12px; display: block; }
+.console main .cfg-panel table { table-layout: fixed; }
+.console main .cfg-panel table :is(th,td) { padding: 10px 16px; }
+.console main .cfg-panel table th:first-child { width: 29%; }
+.console main .cfg-panel table th:nth-child(2) { width: 29%; }
+.cfg-state { display: inline-flex; max-width: 100%; gap: 7px; align-items: center; }
+.cfg-state::before {
+  content: "";
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d97706;
+}
+.cfg-state.up::before { background: #0dab7f; }
+.cfg-state.idle::before { background: var(--sub); }
+.cfg-toolbar, .cfg-actions, .cfg-check, .cfg-toolbar button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cfg-toolbar { justify-content: space-between; margin-bottom: 12px; }
+.cfg-toolbar h2 { font-size: 17px; font-weight: 600; }
+.cfg-toolbar button { font-size: 12px; color: var(--accent); }
+.cfg-actions { flex-wrap: wrap; justify-content: center; padding: 12px; }
+.cfg-fields :is(input:not([type=checkbox],[type=file]),select) {
+  min-width: 0;
+  width: 100%;
+  padding: 7px 9px;
+  background: var(--surface);
+  border: 1px solid var(--edge);
+}
+.cfg-fields :disabled { opacity: .7; }
+.cfg-check { padding: 10px 16px; cursor: pointer; }
+.cfg-check input { accent-color: var(--cfg-blue); }
+.cfg-message { padding: 12px 16px; font-size: 12px; color: var(--sub); line-height: 1.65; }
+.cfg-screen {
+  background: #090f20 no-repeat top / 100% auto;
+  border-radius: 4px;
+  color: #f3f5ff;
+  font: 12px/1.5 ui-monospace, monospace;
+  margin: 12px 12px 0;
+  padding: 14% 5% 10px;
+}
+.cfg-screen > div { background: #10182d; padding: 12px 6px; min-height: 155px; }
+.cfg-screen strong, .cfg-screen small { display: block; text-align: center; color: #a7dcff; }
+.cfg-screen strong { margin-bottom: 8px; }
+.cfg-screen small { margin-top: 12px; font-size: 11px; }
+.cfg-screen > div > div { display: flex; padding: 3px 4px; align-items: center; }
+.cfg-screen .selected { background: #4756cd; }
+.cfg-screen span { margin-right: auto; }
+.cfg-screen button { width: 25px; flex-shrink: 0; font-size: 15px; }
+.cfg-screen button:enabled:hover { background: #ffffff26; }
+.cfg-script { overflow: auto; max-height: 360px; font-size: 12px; padding: 14px; }
+@container (min-width: 970px) {
+  .cfg-pxe { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+  .cfg-preview { position: sticky; top: 16px; margin-top: 38px; }
+}
+@container (max-width: 780px) {
+  .cfg-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 12px; }
+  .cfg-layout aside { display: contents; }
+  .cfg-layout nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cfg-layout nav button { padding: 10px; font-size: 12px; gap: 6px; }
+  .cfg-layout nav button:nth-child(odd) { border-right: 1px solid var(--line); }
+  .cfg-links { order: 2; display: flex; flex-wrap: wrap; }
+  .cfg-links a { width: auto; padding: 9px; gap: 6px; }
+  .cfg-links a + a { border: none; }
+}
+@container (max-width: 530px) {
+  .cfg-info > div, .cfg-fields label:not(.cfg-check, .secondary) { grid-template-columns: minmax(0, 1fr); gap: 5px; }
+  .console main .cfg-panel table :is(th,td) { padding: 9px 6px; font-size: 11px; }
+  .configuration code { font-size: 11px; }
+  .cfg-state { gap: 4px; }
+  .cfg-state::before { width: 6px; height: 6px; }
+  .cfg-toolbar { flex-wrap: wrap; }
+  .cfg-screen { margin: 6px; padding-inline: 5px; font-size: 11px; }
+}
+@media (max-width: 600px) {
+  .configuration > h1 { font-size: 16px; padding: 11px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cfg-content > :not([hidden]), .cfg-panel[open] > .cfg-fields { animation: appear 180ms ease-out; }
+  .cfg-heading svg { transition: transform 160ms ease; }
+}

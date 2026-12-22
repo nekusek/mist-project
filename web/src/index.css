@@ -2,6 +2,7 @@
 @import "@fontsource-variable/inter";
 @import "./motion.css";
 @import "./tasks.css";
+@import "./configuration.css";
 @custom-variant dark (&:where(.dark, .dark *));
 @theme {
   --font-sans: "Inter Variable", Arial, sans-serif;
@@ -370,14 +371,14 @@ a:focus-visible {
   height: 7px;
   border-radius: 100%;
 }
-.up {
+.health .up {
   background: #19b383;
   box-shadow: 0 0 0 3px #18b7811c;
 }
-.warn {
+.health .warn {
   background: #e69113;
 }
-.idle {
+.health .idle {
   background: var(--sub);
 }
 .health div {
