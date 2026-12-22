@@ -66,6 +66,7 @@ func TestBootAndTaskPermissions(t *testing.T) {
 	call("GET", "tasks", "", "", 401)
 	user := fmt.Sprintf(`{"username":"teacher","password":%q}`, cfg.JWTSecret[:22])
 	cookie = call("POST", "auth/setup", user, "", 201).Result().Cookies()[0]
+	adminCookie := cookie
 	call("POST", "auth/setup", user, "", 409)
 	must(cfg.Save(false))
 	extra := filepath.Join(cfg.DataDir, "storage", "extra")
@@ -99,6 +100,8 @@ func TestBootAndTaskPermissions(t *testing.T) {
 	call("POST", "hosts", "{}", "", 403)
 	call("POST", "storage", attachment, "", 403)
 	call("POST", "host-groups", "{}", "", 403)
+	call("POST", "tasks/1/cancel", "", "", 403)
+	call("POST", "tasks/clear-completed", "", "", 403)
 	call("DELETE", "host-groups/1", "", "", 403)
 	call("GET", "users", "", "", 403)
 	cookie = nil
@@ -179,7 +182,11 @@ func TestBootAndTaskPermissions(t *testing.T) {
 	if _, err = st.VerifiedManifest(t.Context(), img, true); err == nil {
 		t.Fatal("changed file passed SHA256 verification")
 	}
-	must(store.CancelTask(task.ID))
+	cookie = adminCookie
+	cancel := fmt.Sprintf("tasks/%d/cancel", task.ID)
+	call("POST", cancel, "", "", 200)
+	call("POST", cancel, "", "", 409)
+	cookie = nil
 	call("POST", path+"heartbeat", "", v.Token, 403)
 	call("POST", path+"progress", `{"status":"completed"}`, v.Token, 401)
 }

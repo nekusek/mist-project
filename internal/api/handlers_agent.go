@@ -367,6 +367,11 @@ func (s *Server) handleAgentTaskProgress(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	// The PXE client rounds down to whole percentages between partitions.
+	if task.Type == "deploy" && req.Status == "active" && req.BytesTotal > 0 && req.BytesTransferred <= req.BytesTotal {
+		req.ProgressPercent, _ = deployProgress(req.BytesTransferred, req.BytesTotal, 0)
+	}
+
 	if err := s.store.UpdateTaskProgress(
 		task.ID, req.Status, req.ProgressPercent, req.SpeedBps,
 		req.BytesTransferred, req.BytesTotal, req.ETASeconds,
@@ -462,8 +467,7 @@ func (s *Server) handleStreamCaptureFile(w http.ResponseWriter, r *http.Request)
 	if filename == "partition_table.sfdisk" || filename == "mbr_backup.bin" {
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	}
-	started := time.Now()
-	lastReport := time.Now()
+	sample := transferSample{at: time.Now()}
 
 	img, err := s.store.GetImage(task.ImageID)
 	if err != nil {
@@ -476,21 +480,14 @@ func (s *Server) handleStreamCaptureFile(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	written, err := volume.SaveStreamFile(slug, filename, r.Body, func(bytesSoFar int64) error {
-		if time.Since(lastReport) >= time.Second {
+		if speed := sample.rate(time.Now(), bytesSoFar); speed >= 0 {
 			if !s.validTaskToken(r, task) {
 				return http.ErrAbortHandler
 			}
-			elapsed := time.Since(started).Seconds()
-			var speed int64
-			if elapsed > 0 {
-				speed = int64(float64(bytesSoFar) / elapsed)
-			}
-
 			_ = s.store.UpdateTaskProgress(task.ID, "active", task.ProgressPercent, speed, bytesSoFar, task.BytesTotal, 0, "", "", "")
 			if updated, err := s.store.GetTask(task.ID); err == nil {
 				s.hub.Broadcast("task_update", updated)
 			}
-			lastReport = time.Now()
 		}
 		return nil
 	})
@@ -546,13 +543,13 @@ func (s *Server) handleStreamDeployFile(w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("Content-Length", strconv.FormatInt(stat.Size(), 10))
 	w.WriteHeader(http.StatusOK)
 
-	if task == nil {
-		_, _ = io.Copy(w, f)
-		return
+	manifest := img.Manifest
+	if manifest == nil {
+		// Older images may have a manifest only on the storage volume.
+		manifest, _ = volume.LoadManifest(slug)
 	}
-
-	started := time.Now()
-	lastReport := time.Now()
+	offset, total := deployRange(manifest, filename, stat.Size())
+	sample := transferSample{at: time.Now()}
 	buf := make([]byte, 256*1024)
 	var sent int64
 
@@ -564,25 +561,19 @@ func (s *Server) handleStreamDeployFile(w http.ResponseWriter, r *http.Request) 
 			if writeErr != nil {
 				return
 			}
-			if time.Since(lastReport) >= time.Second {
+			if speed := sample.rate(time.Now(), sent); speed >= 0 {
 				if !s.validTaskToken(r, task) {
 					return
 				}
-				elapsed := time.Since(started).Seconds()
-				var speed, eta int64
-				if elapsed > 0 {
-					speed = int64(float64(sent) / elapsed)
-					if speed > 0 && stat.Size() > sent {
-						eta = (stat.Size() - sent) / speed
+				// For metadata or an unknown file keep the last client report.
+				if total > 0 && sent <= stat.Size() {
+					done := offset + sent
+					pct, eta := deployProgress(done, total, speed)
+					_ = s.store.UpdateTaskProgress(task.ID, "active", pct, speed, done, total, eta, "", "", "")
+					if updated, err := s.store.GetTask(task.ID); err == nil {
+						s.hub.Broadcast("task_update", updated)
 					}
 				}
-
-				pct := float64(sent) / float64(stat.Size()) * 100
-				_ = s.store.UpdateTaskProgress(task.ID, "active", pct, speed, sent, stat.Size(), eta, "", "", "")
-				if updated, err := s.store.GetTask(task.ID); err == nil {
-					s.hub.Broadcast("task_update", updated)
-				}
-				lastReport = time.Now()
 			}
 		}
 		if readErr == io.EOF {

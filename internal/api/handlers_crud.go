@@ -667,7 +667,10 @@ func (s *Server) handleCancelTask(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid task id")
 		return
 	}
-	if err := s.store.CancelTask(id); err != nil {
+	if err := s.store.CancelTask(id); errors.Is(err, sql.ErrNoRows) {
+		writeError(w, http.StatusConflict, "This task is no longer open.")
+		return
+	} else if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

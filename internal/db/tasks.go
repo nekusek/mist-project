@@ -131,10 +131,17 @@ func (s *Store) UpdateTaskProgress(id int64, status string, pct float64, speed, 
 }
 
 func (s *Store) CancelTask(id int64) error {
-	_, err := s.db.Exec(`
+	result, err := s.db.Exec(`
 		UPDATE tasks SET status = 'cancelled', finished_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
 		WHERE id = ? AND status IN ('pending', 'active')
 	`, id)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err == nil && n == 0 {
+		return sql.ErrNoRows
+	}
 	return err
 }
 

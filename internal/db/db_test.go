@@ -85,6 +85,9 @@ func TestTaskAndInventoryGuards(t *testing.T) {
 	if e = s.CancelTask(task.ID); e != nil {
 		t.Fatal(e)
 	}
+	if err := s.CancelTask(task.ID); err != sql.ErrNoRows {
+		t.Fatal("cancelling a closed task must report a conflict", err)
+	}
 	_ = s.UpdateTaskProgress(task.ID, "active", 20, 0, 0, 0, 0, "", "", "")
 	if _, e = s.GetTaskByToken(task.Token); e == nil {
 		t.Fatal("revived cancelled task")
