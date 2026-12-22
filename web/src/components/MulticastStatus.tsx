@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import { Activity, RefreshCw } from "lucide-react";
 import { api } from "../api/client";
 import type { BandwidthPoint, Diagnostics, MulticastSession, Task } from "../types";
-import { formatBytes, formatSpeed, formatETA } from "../utils/format";
+import { transferSpeed, type SpeedUnit } from "../utils/tasks";
+import { formatBytes, formatETA } from "../utils/format";
 import { BandwidthChart } from "./BandwidthChart";
 
 export function NetworkCheck() {
@@ -61,7 +62,7 @@ export function NetworkCheck() {
     </details>
   );
 }
-export function ReceiverStatus({ session: m }: { session: MulticastSession }) {
+export function ReceiverStatus({ session: m, unit }: { session: MulticastSession; unit: SpeedUnit }) {
   const [rows, setRows] = useState<Task[]>([]);
   const [series, setSeries] = useState<BandwidthPoint[]>([]);
   const [error, setError] = useState("");
@@ -100,7 +101,7 @@ export function ReceiverStatus({ session: m }: { session: MulticastSession }) {
           {formatBytes(m.bytes_sent)} / {formatBytes(m.bytes_total)}
         </span>
         <span>
-          {tr("Avg")} {formatSpeed(m.average_bps)}
+          {tr("Avg")} {transferSpeed(m.average_bps, unit, document.documentElement.lang)}
         </span>
         {live && (
           <span>
@@ -113,7 +114,7 @@ export function ReceiverStatus({ session: m }: { session: MulticastSession }) {
           </span>
         )}
       </div>
-      {live && <BandwidthChart points={series} currentBps={m.speed_bps} />}
+      {live && <BandwidthChart unit={unit} points={series} currentBps={m.speed_bps} />}
       {error && <p role="alert">{error}</p>}
       <details
         open={live}
@@ -126,7 +127,7 @@ export function ReceiverStatus({ session: m }: { session: MulticastSession }) {
         }}
       >
         <summary>
-          {tr("Clients")} {live && `· ${rows.filter((t) => t.status === "pending").length} waiting`}
+          {tr("Clients")} {live && `· ${tr("{0} waiting", rows.filter((t) => t.status === "pending").length)}`}
         </summary>
         <div className="max-h-56 overflow-y-auto">
           {rows.map((t) => (

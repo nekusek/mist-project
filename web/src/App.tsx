@@ -73,6 +73,7 @@ export function App() {
   const [language, setLanguage] = useState<Language>(initialLanguage);
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [tab, setTab] = useState<Tab>("dashboard");
+  const [showSessions, setShowSessions] = useState(false);
   const [intent, setIntent] = useState<HostAction>();
   const [visit, setVisit] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
@@ -246,6 +247,7 @@ export function App() {
   const activeCount = tasks.filter((t) => ["pending", "active"].includes(t.status)).length;
   function navigate(next: Tab, action?: HostAction, name?: string) {
     setJump(name ? { tab: next, name } : null);
+    setShowSessions(false);
     setIntent(action);
     setVisit((n) => n + 1);
     setTab(next);
@@ -448,7 +450,12 @@ export function App() {
               images={images}
               bandwidth={bandwidth}
               auditLogs={auditLogs}
-              onNavigate={navigate}
+              onNavigate={(target) => {
+                if (target === "multicast") {
+                  navigate("tasks");
+                  setShowSessions(true);
+                } else navigate(target);
+              }}
               onAction={admin ? (a) => navigate("hosts", a) : undefined}
             />
           )}
@@ -481,7 +488,7 @@ export function App() {
           )}
           {tab === "snapins" && <Snapins snapins={snapins} onRefresh={refreshAll} onNotify={notify} />}
           {tab === "tasks" && (
-            <Tasks tasks={tasks} multicasts={multicasts} onRefresh={refreshAll} onNotify={notify} />
+            <Tasks key={visit} admin={admin} initialSessions={showSessions} tasks={tasks} multicasts={multicasts} onRefresh={refreshAll} onNotify={notify} />
           )}
           {tab === "scheduler" && (
             <Scheduler

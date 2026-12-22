@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { BandwidthChart } from "../components/BandwidthChart";
 import type { AuditLog, BandwidthPoint, DashboardData, DiskImage, MulticastSession, Task } from "../types";
+import { savedSpeedUnit, transferSpeed } from "../utils/tasks";
 import { formatBytes, statusColor } from "../utils/format";
 import { tr } from "../i18n";
 
@@ -21,7 +22,7 @@ interface Props {
   images: DiskImage[];
   bandwidth: BandwidthPoint[];
   auditLogs: AuditLog[];
-  onNavigate: (tab: "hosts" | "tasks" | "images" | "audit") => void;
+  onNavigate: (tab: "hosts" | "tasks" | "images" | "audit" | "multicast") => void;
   onAction?: (action: "capture" | "deploy") => void;
 }
 
@@ -36,13 +37,14 @@ export function Dashboard({
   onAction,
 }: Props) {
   if (!data) return <p className="blank">{tr("Reading server status…")}</p>;
+  const speedUnit = savedSpeedUnit();
   const active = tasks.filter((t) => ["active", "pending"].includes(t.status));
   const sessions = multicasts.filter((m) => ["running", "waiting"].includes(m.status));
   const counters = [
     ["Computers", data.counts.hosts, Monitor, "hosts"],
     ["Disk images", images.length, HardDrive, "images"],
     ["Open tasks", active.length, ListChecks, "tasks"],
-    ["Multicast sessions", sessions.length, Radio, "tasks"],
+    ["Multicast sessions", sessions.length, Radio, "multicast"],
   ] as const;
   const { metrics: m, disk } = data;
   const used = disk.total_bytes ? Math.min(100, Math.round(disk.used_percent)) : null;
@@ -141,8 +143,13 @@ export function Dashboard({
                     <td>{t.image_name}</td>
                     <td>
                       <span className={"badge " + statusColor(t.status)} data-status={t.status}>
-                        {t.status === "active" ? Math.round(t.progress_percent) + "%" : tr(t.status)}
+                        {t.status === "active" && t.type !== "capture" ? Math.floor(t.progress_percent) + "%" : tr(t.status)}
                       </span>
+                      {t.status === "active" && t.speed_bps > 0 && (
+                        <small className="mt-1 block whitespace-nowrap text-slate-500 tabular-nums">
+                          {transferSpeed(t.speed_bps, speedUnit, document.documentElement.lang)}
+                        </small>
+                      )}
                       <TaskError task={t} />
                     </td>
                   </tr>

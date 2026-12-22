@@ -107,6 +107,7 @@ export interface DiskImage {
 }
 
 export interface Task {
+  finished_at?: string | null;
   ready_partition:number;
   link_speed_mbps:number;
   id: number;

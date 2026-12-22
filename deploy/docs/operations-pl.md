@@ -111,6 +111,14 @@ Porównuj średnią z Partclone dla tej samej partycji i kierunku kopiowania. Po
 
 Przy przechwytywaniu klient ponawia potwierdzenie zadania po przejściowych błędach sieci. Jeśli po około 90 sekundach nadal nie ma odpowiedzi, przerywa operację. Jawna odmowa serwera zatrzymuje zadanie od razu. Przywracanie nadal zatrzymuje się po dwóch kolejnych błędach łączności. Po przerwaniu przechwytywania sprawdź stan zadania w panelu i zleć je od początku.
 
+### Kolejka zadań w wersji źródłowej
+
+W widoku **Zadania** najpierw pojawiają się operacje w toku, potem oczekujące i zakończone. Wyszukaj komputer, MAC, nazwę obrazu albo dokładny numer zadania, np. `#7`. Filtry obejmują wszystkie otwarte zadania oraz 100 ostatnich wpisów. **Wyczyść zakończone** usuwa z całej bazy historię zadań ukończonych, nieudanych i anulowanych, również poza tym widokiem.
+
+* **Capture** pokazuje ilość danych odebranych dla bieżącego pliku i prędkość po kompresji. Przy zmianie partycji licznik pliku zaczyna od zera. Postęp kopiowania bloków sprawdzisz na ekranie Partclone.
+* **Deploy przez unicast** liczy procent i przewidywany czas transferu dla sumy skompresowanych partycji. Po przesłaniu danych komputer może jeszcze kończyć zapis. Poczekaj na stan **Ukończone**.
+* **Multicast** ma osobną zakładkę z prędkością nadawcy, podziałem na partycje i stanem odbiorców. Przełącznik MB/s i GB/min zapamiętuje preferencję w przeglądarce.
+
 ## Spójny adres IP i HTTPS
 
 Klucze `listen_addr` oraz `public_url` w `/etc/mist/config.json` muszą opisywać ten sam port. Dla portu 8081 przykładowa para to `":8081"` i `"http://192.0.2.10:8081"`. Podstaw własny adres. Sprawdź nadpisania środowiskowe `MIST_PUBLIC_URL` i `MIST_LISTEN_ADDR`. Przy bezpośrednim HTTPS ustaw `tls_cert`, `tls_key`, port i adres `https://`. Zweryfikuj nazwę lub IP w SAN oraz zaufanie do CA w iPXE i Alpine. Prywatne CA mogą wymagać przebudowania obu klientów. HTTP nie chroni zawartości ani danych logowania na łączu.

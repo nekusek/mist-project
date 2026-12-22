@@ -2,10 +2,21 @@ import { tr } from "../i18n";
 import { useId } from "react";
 import type { BandwidthPoint } from "../types";
 import { formatSpeed } from "../utils/format";
+import { transferSpeed, type SpeedUnit } from "../utils/tasks";
 
-export function BandwidthChart({ points, currentBps }: { points: BandwidthPoint[]; currentBps: number }) {
+interface Props {
+  points: BandwidthPoint[];
+  currentBps: number;
+  unit?: SpeedUnit;
+}
+
+export function BandwidthChart({ points, currentBps, unit }: Props) {
   const id = useId();
   if (points.length < 2) return <p className="blank">{tr("Waiting for network samples…")}</p>;
+  const rate = (bps: number) => {
+    if (!bps) return unit ? "0 " + unit : "0 B/s";
+    return unit ? transferSpeed(bps, unit, document.documentElement.lang) : formatSpeed(bps);
+  };
   const peak = Math.max(0, ...points.map((p) => p.bps));
   const top = Math.max(1, peak * 1.12);
   const last = points[points.length - 1].ts;
@@ -15,9 +26,9 @@ export function BandwidthChart({ points, currentBps }: { points: BandwidthPoint[
   return (
     <div>
       <div className="rate flex items-baseline justify-between gap-2 mb-2 tabular-nums">
-        <strong className="text-xl">{currentBps ? formatSpeed(currentBps) : "0 B/s"}</strong>
+        <strong className="text-xl">{rate(currentBps)}</strong>
         <span className="text-xs text-slate-500">
-          {tr("Peak")} {peak ? formatSpeed(peak) : "0 B/s"}
+          {tr("Peak")} {rate(peak)}
         </span>
       </div>
       <svg

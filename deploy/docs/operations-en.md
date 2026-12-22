@@ -131,6 +131,14 @@ Record the original DHCP boot filename. Set the UEFI x64 filename to `snponly-us
 * In the computer list, select machines and click **New group**. Name the group and save. Select the group, check any active filters, choose **Deploy to group** or **Multicast**, then review the target names before confirming. Only enabled computers matching the filter are included. A computer can belong to multiple groups. Deleting a group keeps its computers and jobs.
 * To add space, mount a disk persistently on the Mist server and check the mount with `findmnt -T /mnt/mist-ssd`. In **Disk images → Add storage**, give the location a unique name and specify a dedicated empty directory under `/mnt`, `/srv` or `/media`. Mist checks hard link support, writes a `.mist-volume` marker and saves the location. Choose it on new images. Existing images stay in place. Directories on the same filesystem share space. Mist does not partition, format or mount disks.
 
+### Task queue in the source build
+
+**Tasks** lists active jobs first, followed by pending work and history. Search by computer, MAC, image or exact task number such as `#7`. Filters cover all open jobs and the 100 latest entries. **Clear Finished** removes completed, failed and cancelled jobs from the entire database, including records outside the current view.
+
+* **Capture** shows compressed upload speed and bytes received for the current file. This counter starts over at each partition. Partclone shows block progress on the client.
+* **Unicast deploy** estimates progress and remaining transfer time across all compressed partitions. The client can still be writing after the transfer ends. Wait for the completed status.
+* **Multicast** has a separate tab with sender speed, partitions and receiver status. Your browser remembers the MB/s or GB/min preference.
+
 ## Build a local installation set
 
 Use a Debian 13 amd64 builder with Docker Engine, Git, Go 1.26.12, Node.js 22 and npm. Allow enough space for kernel sources and object files.
