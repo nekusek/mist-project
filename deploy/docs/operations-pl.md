@@ -37,7 +37,7 @@ Tryb standardowy obejmuje ustawienia sieci, katalog obrazów i DHCP. Tryb zaawan
 
 Przy DHCP na OPNsense wybierz **1** (`external`), jeśli serwer DHCP przekazuje także opcje rozruchowe. W trybie **2** (`proxy`) Mist odpowiada na żądania PXE, a istniejący serwer nadal przydziela adresy. Tryb **3** (`dhcp`) wymaga odizolowanego VLAN-u bez innego serwera DHCP, wpisania słowa `DHCP` i podania puli. Bramę w tej samej podsieci i serwer DNS można pominąć. Ich adresy nie mogą należeć do puli.
 
-Instalator pobierze [gotowy pakiet amd64 lab-719f270](https://github.com/nekusek/mist-project/releases/tag/lab-719f270) (około 39 MiB), sprawdzi sumę SHA256 z repozytorium i zweryfikuje pliki. Serwer, panel oraz klient PXE są gotowe do instalacji bez Dockera, Go i Node.js. Do samodzielnej kompilacji całego projektu służy `sudo bash install.sh --source`. Ten tryb wymaga kilku GB wolnego miejsca i w razie potrzeby instaluje Dockera, który może zmienić reguły zapory.
+Instalator pobierze [gotowy pakiet amd64 lab-a4936e4](https://github.com/nekusek/mist-project/releases/tag/lab-a4936e4) (około 39 MiB), sprawdzi sumę SHA256 z repozytorium i zweryfikuje pliki. Serwer, panel oraz klient PXE są gotowe do instalacji bez Dockera, Go i Node.js. Do samodzielnej kompilacji całego projektu służy `sudo bash install.sh --source`. Ten tryb wymaga kilku GB wolnego miejsca i w razie potrzeby instaluje Dockera, który może zmienić reguły zapory.
 
 Wybory pozostają w historii terminala. Użyj `sudo env NO_COLOR=1 MIST_PROGRESS=plain bash install.sh`, aby wyłączyć kolory i animację. Pełny przebieg znajdziesz w `/var/log/mist-install.*`. Ponowne uruchomienie instalatora zachowuje istniejące konta i konfigurację.
 
@@ -47,11 +47,11 @@ W trybie bezobsługowym podaj prywatne hasło przez `MIST_ADMIN_PASSWORD_FILE`. 
 
 ### Instalacja z gotowego pakietu
 
-Na czystej maszynie pobierz archiwum `mist-lab-719f270-amd64.tar.gz` z wydania testowego. Sprawdź jego sumę, rozpakuj je i uruchom dołączony instalator. Archiwum zawiera serwer i pliki PXE. Instalacja zależności systemowych nadal może wymagać dostępu do repozytoriów dystrybucji.
+Na czystej maszynie pobierz archiwum `mist-lab-a4936e4-amd64.tar.gz` z wydania testowego. Sprawdź jego sumę, rozpakuj je i uruchom dołączony instalator. Archiwum zawiera serwer i pliki PXE. Instalacja zależności systemowych nadal może wymagać dostępu do repozytoriów dystrybucji.
 
 ```sh
-echo '8238e2841238a927887a3c52ac9dc3fd7d0a3ce1d32b284d3c7888b9c7341d5b  mist-lab-719f270-amd64.tar.gz' | sha256sum -c - &&
-tar -xzf mist-lab-719f270-amd64.tar.gz &&
+echo '4e25ec6f6f04f172c8e2a212b398a7ff96da33f35e0911f48f387e6b40f55ae2  mist-lab-a4936e4-amd64.tar.gz' | sha256sum -c - &&
+tar -xzf mist-lab-a4936e4-amd64.tar.gz &&
 cd mist-lab &&
 sudo bash install.sh
 ```
@@ -82,9 +82,9 @@ Skrypt obsługuje gałęzie pakietowe Debian/Ubuntu, Alpine, Arch i rodziny RHEL
 
 ## Aktualizacja Mist i klienta PXE
 
-Obsługiwane są niezmienione instalacje `lab-a5dcb3b`, `lab-disks`, `lab-6bd66fd`, `lab-9cd2b17`, `lab-042682e`, `lab-30eb5e7` i `lab-f6b1a61`.
+Obsługiwane są niezmienione instalacje `lab-719f270`, `lab-a5dcb3b`, `lab-disks`, `lab-6bd66fd`, `lab-9cd2b17`, `lab-042682e`, `lab-30eb5e7` i `lab-f6b1a61`.
 
-Aktualizator `--update` pobiera wydanie `lab-719f270`. Zachowuje konta, adres IP, tryb DHCP i obrazy. Dla lokalnych kompilacji oznaczonych `main-…` potrzebna jest osobna migracja. Wstrzymaj harmonogramy, poczekaj na zakończenie zadań i sesji multicast. Nie uruchamiaj klientów przez PXE w trakcie aktualizacji. W katalogu repozytorium na serwerze Debian amd64 z systemd wykonaj
+Aktualizator `--update` pobiera wydanie `lab-a4936e4`. Zachowuje konta, adres IP, tryb DHCP i obrazy. Dla lokalnych kompilacji oznaczonych `main-…` potrzebna jest osobna migracja. Wstrzymaj harmonogramy, poczekaj na zakończenie zadań i sesji multicast. Nie uruchamiaj klientów przez PXE w trakcie aktualizacji. W katalogu repozytorium na serwerze Debian amd64 z systemd wykonaj
 
 ```bash
 git pull --ff-only origin main
@@ -142,7 +142,7 @@ Na UEFI x64 domyślne menu obejmuje rozruch systemu, **Deploy image** i **Quick 
 
 Sprawdź w **Komputery** adres MAC z menu PXE. Przy braku konsoli ekran może pozostać czarny, choć rejestracja zakończyła się poprawnie. Ręczne **Dodaj komputer** z nazwą i adresem MAC karty Ethernet tworzy wpis bez inwentaryzacji.
 
-Dla standardowego klienta z wydania `lab-719f270` na serwerze Debian 13 amd64 można użyć jądra Debiana z obsługą konsoli EFI. Zaplanuj przerwę w rozruchach i zadaniach. Zmiana dotyczy **wszystkich klientów PXE**. W katalogu aktualnego klonu wykonaj jako root
+Dla standardowego klienta z wydania `lab-a4936e4` na serwerze Debian 13 amd64 można użyć jądra Debiana z obsługą konsoli EFI. Zaplanuj przerwę w rozruchach i zadaniach. Zmiana dotyczy **wszystkich klientów PXE**. W katalogu aktualnego klonu wykonaj jako root
 
 ```bash
 apt install cpio xz-utils zstd kmod

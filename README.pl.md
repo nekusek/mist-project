@@ -13,7 +13,7 @@
   <a href="README.md"><strong>English</strong></a> &nbsp; · &nbsp;
   <a href="#instalacja">Instalacja</a> &nbsp; · &nbsp;
   <a href="deploy/docs/operations-pl.md">Poradnik administratora</a> &nbsp; · &nbsp;
-  <a href="https://github.com/nekusek/mist-project/releases/tag/lab-719f270">Wydanie testowe</a>
+  <a href="https://github.com/nekusek/mist-project/releases/tag/lab-a4936e4">Wydanie testowe</a>
 </p>
 
 <picture>
@@ -47,7 +47,7 @@ Na zarejestrowanym komputerze wybierz **Deploy image**, wpisz osobne hasło PXE 
 > [!WARNING]
 > To wydanie testowe. Zacznij w wydzielonym VLAN-ie na zapasowym komputerze. Zachowaj osobne kopie danych. Domyślnie ruch HTTP i transmisja multicast są nieszyfrowane.
 
-Przygotuj czysty serwer **Debian 13 amd64** z systemd, stałym adresem IPv4, Gitem i dostępem do internetu. Instalator pobierze [gotowy serwer, panel i klienta PXE](https://github.com/nekusek/mist-project/releases/tag/lab-719f270) i sprawdzi sumy SHA-256.
+Przygotuj czysty serwer **Debian 13 amd64** z systemd, stałym adresem IPv4, Gitem i dostępem do internetu. Instalator pobierze [gotowy serwer, panel i klienta PXE](https://github.com/nekusek/mist-project/releases/tag/lab-a4936e4) i sprawdzi sumy SHA-256.
 
 ```bash
 git clone --branch main https://github.com/nekusek/mist-project.git

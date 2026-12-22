@@ -79,6 +79,8 @@ upgrade_lab() (
     # lab-a5dcb3b introduced the packaged disk selectors.
     host_disks_server=ad228eb0bc01395c0fd96c8dfa36e5f13df169805b4f001dd35ff7c677e55eb3
     host_disks_client=519f1de53b3750aee28a205330ce8103b4a1a717ae05f7d713741e3c4db20269
+    # lab-719f270 uses the same PXE client as the console animation release.
+    dual_boot_server=c8cbbf171787bb01651ea37ff78b6b95281576bbc00a51aa2ea1b15bcfa3fa85
     uefi_dir=/var/backups/mist-pxe-uefi
     uefi=0
     stopped=0 swapping=0 bin_stage='' boot_stage=''
@@ -128,7 +130,8 @@ upgrade_lab() (
             digest=$(sha256sum <"$file")
             [[ $digest == "${old[i]}  -" || $digest == "${classic[i]}  -" || $digest == "${bilingual[i]}  -" ||
                ( $i == 0 && ( $digest == "$compact_server  -" || $digest == "$previous_server  -" ||
-                 $digest == "$disks_server  -" || $digest == "$host_disks_server  -" ) ) ||
+                 $digest == "$disks_server  -" || $digest == "$host_disks_server  -" ||
+                 $digest == "$dual_boot_server  -" ) ) ||
                ( $i == 2 && ( $uefi == 1 || $digest == "$host_disks_client  -" || $digest == "$previous_client  -" ||
                  $digest == "$display_client  -" || $digest == "$speed_client  -" ) ) ]] ||
                 die "Unknown build or modified file $file" "Nieznana wersja lub zmieniony plik $file"

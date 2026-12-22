@@ -30,16 +30,16 @@ Choose **1 Polski** or **2 English**. Run `bash install.sh --plan` for a read-on
 * Accept the suggested OS family or select Debian/Ubuntu, RHEL/Fedora, Arch or Alpine. Mist checks the package manager before installation. Advanced setup also selects the first of 100 multicast UDP ports and, for full source builds, the number of parallel build jobs.
 * Keep the current server address by default. From a local console you can set a static IPv4 address, prefix, gateway and DNS on a simple ifupdown or NetworkManager profile, or switch a simple Netplan DHCP profile to static. Verify the proposed changes. Mist saves the previous network configuration under `/var/backups/mist-network.*` and attempts rollback if activation fails or you do not confirm within 90 seconds. Avoid changing the network over SSH.
 * Choose **1 external** when OPNsense provides DHCP and PXE options, or **2 proxy** when Mist should supply PXE options only. **3 dhcp** requires confirmation by typing `DHCP` and an isolated VLAN with no other DHCP service. Choose a pool that excludes the server, gateway and DNS.
-* The amd64 installer downloads [Mist Lab 719f270](https://github.com/nekusek/mist-project/releases/tag/lab-719f270) (about 39 MiB). It verifies the pinned SHA256 before extraction and checks each file. The server, console and PXE client are prebuilt. To rebuild everything locally, run `sudo bash install.sh --source`. This requires several GB of space and Docker, which may change firewall rules.
+* The amd64 installer downloads [Mist Lab a4936e4](https://github.com/nekusek/mist-project/releases/tag/lab-a4936e4) (about 39 MiB). It verifies the pinned SHA256 before extraction and checks each file. The server, console and PXE client are prebuilt. To rebuild everything locally, run `sudo bash install.sh --source`. This requires several GB of space and Docker, which may change firewall rules.
 * The terminal keeps the choices and shows progress. Use `NO_COLOR=1` for plain colours or `MIST_PROGRESS=plain` for streaming command output. See `/var/log/mist-install.*` for logs.
 
 **First sign-in on a fresh interactive installation.** Keep the one-time setup code printed in the terminal. Enter `mist` and `password` on the sign-in page, type the code and choose a different password (8–72 bytes). The temporary password alone cannot open a dashboard session. Complete setup on a trusted network because HTTP transmits credentials in clear text. Existing installations and accounts are preserved. For unattended installs, supply a private password via `MIST_ADMIN_PASSWORD_FILE` instead.
 
 ## Upgrade
 
-Supported starting versions are `lab-a5dcb3b`, `lab-disks`, `lab-6bd66fd`, `lab-9cd2b17`, `lab-042682e`, `lab-30eb5e7` and `lab-f6b1a61`.
+Supported starting versions are `lab-719f270`, `lab-a5dcb3b`, `lab-disks`, `lab-6bd66fd`, `lab-9cd2b17`, `lab-042682e`, `lab-30eb5e7` and `lab-f6b1a61`.
 
-The release updater targets `lab-719f270`. Existing logins, IP settings and DHCP mode stay unchanged. Local builds labelled `main-…` require a separate migration. Use the Git checkout on the installed Debian systemd server. Pause schedules, finish any pending jobs and keep workstations out of PXE during the restart.
+The release updater targets `lab-a4936e4`. Existing logins, IP settings and DHCP mode stay unchanged. Local builds labelled `main-…` require a separate migration. Use the Git checkout on the installed Debian systemd server. Pause schedules, finish any pending jobs and keep workstations out of PXE during the restart.
 
 ```bash
 git pull --ff-only origin main
@@ -72,7 +72,7 @@ To verify the replacement scripts against the bundled archive, run `bash client/
 
 Search **Hosts** for the MAC shown in the PXE menu. Registration may complete even when the kernel has no working display console. **Add host** creates a record from a name and a wired MAC without collecting inventory.
 
-On a Debian 13 amd64 server with the standard `lab-719f270` client, you can test the Debian kernel with EFI console support. Pause all boots and jobs first. This change affects **all PXE clients**. Run the following as root from an up-to-date clone.
+On a Debian 13 amd64 server with the standard `lab-a4936e4` client, you can test the Debian kernel with EFI console support. Pause all boots and jobs first. This change affects **all PXE clients**. Run the following as root from an up-to-date clone.
 
 ```bash
 apt install cpio xz-utils zstd kmod
