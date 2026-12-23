@@ -1,7 +1,7 @@
 import type {
   AuditLog,
   AuthState,
-  BandwidthPoint,
+  BandwidthPoint, BootStatus,
   DashboardData, Diagnostics,
   DiskImage, DiskUsage,
   Host, HostGroup,
@@ -55,6 +55,7 @@ export const api = {
 
   dashboard: () => request<DashboardData>("/api/v1/dashboard"),
   bandwidth: () => request<BandwidthPoint[]>("/api/v1/bandwidth"),
+  bootStatus: () => request<BootStatus>("/api/v1/network/boot"),
   interfaces: () => request<NetInterfaceInfo[]>("/api/v1/network/interfaces"),
   settings: () => request<SettingsResponse>("/api/v1/settings"),
   updateSettings: (payload: Record<string, string>) =>

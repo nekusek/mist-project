@@ -145,7 +145,7 @@ func localSystems(ctx BootContext) (windows, ubuntu bool, preferred string) {
 			windows = windows || disk.EFI.Windows
 			ubuntu = ubuntu || disk.EFI.Shim || disk.EFI.GRUB
 		}
-		if ctx.Host.LocalBoot == "ubuntu" || (ctx.Host.LocalBoot == "" && ubuntu && !windows) {
+		if ctx.Host.LocalBoot == "ubuntu" || (ctx.Host.LocalBoot == "" && ubuntu && (!windows || ctx.PXE.DualBoot == "ubuntu")) {
 			preferred = "ubuntu"
 		}
 	}
@@ -165,7 +165,8 @@ func renderMenu(ctx BootContext) string {
 	if p.TimeoutSec == 0 {
 		p.TimeoutSec = 5
 	}
-	if p.DefaultItem == "" || !p.Extended {
+	canRegister := p.RegistrationMode != "disabled" && (p.RegistrationMode != "known" || ctx.Host != nil)
+	if p.DefaultItem == "" || !p.Extended || !canRegister {
 		p.DefaultItem = "local"
 	}
 	host := "Unregistered workstation"
@@ -194,12 +195,14 @@ func renderMenu(ctx BootContext) string {
 			p.DefaultItem = preferred
 		}
 	}
-	if ctx.Host == nil || p.Extended || preferred != "local" {
+	if canRegister && (ctx.Host == nil || p.Extended || preferred != "local") {
 		titles["quickreg"] = "Quick host registration"
 	}
 	if p.Extended {
-		titles["fullreg"] = "Full host registration"
-		titles["inventory"] = "Update hardware inventory"
+		if canRegister {
+			titles["fullreg"] = "Full host registration"
+			titles["inventory"] = "Update hardware inventory"
+		}
 		titles["netinfo"] = "Network diagnostics"
 		titles["disk"] = "Disk information"
 		titles["shell"] = "Troubleshooting shell"
@@ -292,7 +295,9 @@ func renderMenu(ctx BootContext) string {
 			line("menu %s", operatorActions[action])
 			line("item --gap -- Register this computer in Mist first.")
 			line("item menu  Back")
-			line("item quickreg  Quick host registration")
+			if canRegister {
+				line("item quickreg  Quick host registration")
+			}
 			line("choose target || goto menu\ngoto ${target}")
 			continue
 		}

@@ -106,12 +106,12 @@ func (r *Runner) execute(st models.ScheduledTask) {
 		}
 		for _, h := range enabled {
 			if st.Action == "wol" {
-				_ = wol.Send(h.PrimaryMAC, broadcast)
+				_ = wol.Send(h.PrimaryMAC, r.store.WakeAddress(broadcast))
 			} else if st.Action == "deploy" {
 				if t, e := r.store.CreateTask("deploy", h.ID, h.RoomID, *imageID, nil); e == nil {
 					r.hub.Broadcast("task_update", t)
 					if st.WakeHosts {
-						_ = wol.Send(h.PrimaryMAC, broadcast)
+						_ = wol.Send(h.PrimaryMAC, r.store.WakeAddress(broadcast))
 					}
 				}
 			}
@@ -134,7 +134,7 @@ func (r *Runner) execute(st models.ScheduledTask) {
 	}
 	switch st.Action {
 	case "wol":
-		_ = wol.Send(host.PrimaryMAC, bcast)
+		_ = wol.Send(host.PrimaryMAC, r.store.WakeAddress(bcast))
 	case "deploy":
 		if st.ImageID == nil {
 			return
@@ -142,7 +142,7 @@ func (r *Runner) execute(st models.ScheduledTask) {
 		if t, err := r.store.CreateTask("deploy", host.ID, host.RoomID, *st.ImageID, nil); err == nil {
 			r.hub.Broadcast("task_update", t)
 			if st.WakeHosts {
-				_ = wol.Send(host.PrimaryMAC, bcast)
+				_ = wol.Send(host.PrimaryMAC, r.store.WakeAddress(bcast))
 			}
 		}
 	}

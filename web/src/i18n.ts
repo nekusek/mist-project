@@ -13,6 +13,7 @@ const english: Record<string, string> = {
   pxe_deploy: "PXE deployment",
   pxe_capture: "PXE capture",
   host_register: "Computer registered",
+  settings_update: "Mist settings changed",
   pxe_settings_update: "PXE settings changed",
 };
 

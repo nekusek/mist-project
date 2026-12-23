@@ -129,11 +129,24 @@ Record the original DHCP boot filename. Set the UEFI x64 filename to `snponly-us
 
 Open **System → Mist Configuration** to check the server version, service status and network addresses.
 
-- **Mist Settings** contains the public server URL, task limit and multicast settings.
+- **Mist Settings** groups related controls. Select **Expand all** to review them together.
+- **Network and DHCP** shows the configured DHCP mode, interface, TFTP directory and boot file sizes and timestamps. Check external DHCP options in OPNsense. File presence alone cannot confirm a successful client download.
+- **Image storage** shows capacity and image definition counts. **Add storage** attaches an existing empty directory. Check the mount first for a separate disk.
+- **Recent task errors** filters failures in the recent task list by computer, image, message or task ID.
 - In **PXE menu**, choose which entries to show and use the preview arrows to reorder them. Select **Save PXE Menu** and check the result under **Saved iPXE script**.
 - Administrators can also manage accounts and check for updates. Read-only users can view the configuration home page, PXE menu and activity log.
 
 Switching sections within configuration keeps unsaved edits to the server and PXE forms. Save each form separately before leaving configuration.
+
+### Classroom settings
+
+- **Registration and inventory** allows all computers, inventory refresh for known computers only, or no PXE registration. MAC matching does not replace the staff password. Quick registration appends the last six MAC digits to a 1–9 character prefix.
+- **UEFI boot** sets the preferred system when both loaders are detected. Individual computer overrides take priority.
+- **Capture and compression** sets the OS, partition table and Zstandard level for new image definitions. To try level 1 on an existing image, edit that image.
+- **Wake-on-LAN** sets the IPv4 broadcast destination on UDP port 9. Directed broadcasts configured for legacy rooms take priority.
+- **Multicast settings** includes the group address in 239.0.0.0/8 and bitrate limit. Sessions launched from Computers default to requiring all selected clients. If you choose a smaller minimum, review the receiver count in the session form. Transfers can then start without some clients after the timeout.
+- **Sign-in security** sets the duration of new sessions from 1 to 168 hours, with a default of 24.
+- **Import and export** transfers 15 saved options. Server URL, interface, PXE menu, accounts, passwords and images are excluded. Back up the database separately. Review the JSON differences, click **Load into form**, verify the broadcast and multicast addresses and click **Save Settings**.
 
 ## Daily operations
 

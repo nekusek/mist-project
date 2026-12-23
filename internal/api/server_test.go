@@ -67,6 +67,29 @@ func TestBootAndTaskPermissions(t *testing.T) {
 	user := fmt.Sprintf(`{"username":"teacher","password":%q}`, cfg.JWTSecret[:22])
 	cookie = call("POST", "auth/setup", user, "", 201).Result().Cookies()[0]
 	adminCookie := cookie
+	originalURL := cfg.PublicURL
+	call("PUT", "settings", `{"public_url":"http://192.0.2.4","image_zstd":"9","mcast_ttl":"999"}`, "", 400)
+	if cfg.PublicURL != originalURL || store.GetSetting("image_zstd", "") == "9" {
+		t.Fatal("partial settings update")
+	}
+	call("PUT", "settings", `{"pxe_deploy_pin":"unexpected"}`, "", 400)
+	call("PUT", "settings", `{"dual_boot":"ubuntu","image_zstd":"1","image_os":"linux","image_layout":"mbr","session_hours":"2","wol_broadcast":"192.0.2.255","mcast_addr":"239.1.2.3","host_prefix":"lab-"}`, "", 200)
+	if !strings.Contains(call("GET", "pxe/preview", "", "", 200).Body.String(), "choose --default ubuntu --timeout") {
+		t.Fatal("PXE preview ignored dual boot default")
+	}
+	if store.WakeAddress("") != "192.0.2.255" || store.WakeAddress("192.0.3.255") != "192.0.3.255" || store.GetMulticastDefaults("").Address != "239.1.2.3" {
+		t.Fatal("network defaults ignored")
+	}
+	imgDefaults, err := store.CreateImage(&models.Image{Name: "Defaults"})
+	must(err)
+	if imgDefaults.ZstdLevel != 1 || imgDefaults.OSType != "linux" || imgDefaults.DiskLayout != "mbr" {
+		t.Fatal("image defaults ignored")
+	}
+	must(store.DeleteImage(imgDefaults.ID))
+	report := call("GET", "network/boot", "", "", 200).Body.String()
+	if !strings.Contains(report, "snponly-usb.efi") || strings.Contains(report, cfg.JWTSecret) || strings.Contains(report, cfg.AgentToken) {
+		t.Fatal("boot file report invalid")
+	}
 	call("POST", "auth/setup", user, "", 409)
 	must(cfg.Save(false))
 	extra := filepath.Join(cfg.DataDir, "storage", "extra")
@@ -104,6 +127,11 @@ func TestBootAndTaskPermissions(t *testing.T) {
 	call("POST", "tasks/clear-completed", "", "", 403)
 	call("DELETE", "host-groups/1", "", "", 403)
 	call("GET", "users", "", "", 403)
+	call("GET", "network/boot", "", "", 403)
+	call("PUT", "settings", `{"registration_mode":"disabled"}`, "", 403)
+	if cookie.MaxAge != 7200 {
+		t.Fatal("session lifetime ignored")
+	}
 	cookie = nil
 	const mac = "52:54:00:11:44:55"
 	boot := call("GET", "ipxe/boot?mac="+mac, "", "", 200).Body.String()
@@ -116,8 +144,19 @@ func TestBootAndTaskPermissions(t *testing.T) {
 	}
 	register := `{"primary_mac":"52:54:00:11:44:55","nics":[{"mac_address":"52:54:00:11:44:56"}]}`
 	call("POST", "agent/register", register, cfg.AgentToken, 401)
+	// A ticket obtained before a policy change must not bypass the new restriction.
+	must(store.SetSetting("registration_mode", "known"))
+	call("POST", "agent/register", register, match[1], 403)
+	must(store.SetSetting("registration_mode", "all"))
+	registration := call("POST", "agent/register", register, match[1], 200)
+	if !strings.Contains(registration.Body.String(), "lab-114455") {
+		t.Fatal("host prefix ignored")
+	}
+	must(store.SetSetting("registration_mode", "known"))
 	call("POST", "agent/register", register, match[1], 200)
-	call("POST", "agent/register", register, match[1], 200)
+	must(store.SetSetting("registration_mode", "disabled"))
+	call("POST", "agent/register", register, match[1], 403)
+	must(store.SetSetting("registration_mode", "all"))
 	call("POST", "agent/register", `{"primary_mac":"52:54:00:11:44:57"}`, match[1], 403)
 	hosts, err := store.ListHosts(nil)
 	must(err)

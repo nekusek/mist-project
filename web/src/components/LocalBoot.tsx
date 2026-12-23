@@ -1,24 +1,24 @@
 import { tr } from "../i18n";
 import type { Host } from "../types";
 
-function systems(host: Host) {
+function systems(host: Host, dualBoot?: string) {
   const disks = (host.disks ?? []).filter((d) => !d.rm && d.tran !== "usb" && d.efi);
   const windows = disks.some((d) => d.efi?.windows);
   const ubuntu = disks.some((d) => d.efi?.shim || d.efi?.grub);
-  const automatic = ubuntu && !windows ? "Ubuntu" : "Windows";
+  const automatic = ubuntu && (!windows || dualBoot === "ubuntu") ? "Ubuntu" : "Windows";
   const detected = [windows && "Windows", ubuntu && "Ubuntu"].filter(Boolean).join(" + ");
   return { windows, ubuntu, automatic, detected, scanned: disks.length > 0 };
 }
 
-export function bootSummary(host: Host) {
-  const { detected, automatic, scanned } = systems(host);
+export function bootSummary(host: Host, dualBoot?: string) {
+  const { detected, automatic, scanned } = systems(host, dualBoot);
   const preferred = host.local_boot ? (host.local_boot === "ubuntu" ? "Ubuntu" : "Windows") : automatic;
   const label = detected || (scanned ? tr("No matching EFI loader found") : tr("Refresh inventory in PXE"));
   return label + " · " + tr("{0} by default", preferred);
 }
 
-export function LocalBoot({ host, onChange }: { host: Host; onChange: (host: Host) => void }) {
-  const info = systems(host);
+export function LocalBoot({ host, dualBoot, onChange }: { host: Host; dualBoot?: string; onChange: (host: Host) => void }) {
+  const info = systems(host, dualBoot);
   const missing = info.scanned && host.local_boot && !info[host.local_boot];
   return (
     <fieldset className="min-w-0 space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-700">

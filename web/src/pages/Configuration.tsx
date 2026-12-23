@@ -1,11 +1,12 @@
 import { useState } from "react";
 import {
   BookOpen, ExternalLink, Github, House, MonitorPlay, Scale, ScrollText, SlidersHorizontal,
-  Users, Wrench, RefreshCw,
+  Users, Wrench, RefreshCw, Network, HardDrive, FileWarning,
 } from "lucide-react";
 import { ConfigPanel } from "../components/ConfigPanels";
 import { tr } from "../i18n";
-import type { AuditLog, DiskImage, NetInterfaceInfo, NotifyFn, ServiceStatus, SettingsResponse } from "../types";
+import type { AuditLog, Task, DiskImage, NetInterfaceInfo, NotifyFn, ServiceStatus, SettingsResponse } from "../types";
+import { NetworkReport, StorageReport, TaskErrors } from "./SystemTools";
 import { AuditLogs } from "./AuditLogs";
 import { PXEMenu } from "./PXEMenu";
 import { Accounts, ServerSettings, Updates } from "./Settings";
@@ -18,6 +19,7 @@ interface Props {
   services: ServiceStatus[];
   interfaces: NetInterfaceInfo[];
   images: DiskImage[];
+  tasks: Task[];
   logs: AuditLog[];
   onNotify: NotifyFn;
   onRefresh: () => void;
@@ -27,8 +29,11 @@ const menu = [
   ["home", "Home", House, false],
   ["settings", "Mist Settings", SlidersHorizontal, true],
   ["pxe", "PXE menu", MonitorPlay, false],
+  ["network", "Network and DHCP", Network, true],
+  ["storage", "Image storage", HardDrive, true],
   ["users", "Administrator Accounts", Users, true],
   ["updates", "Software Updates", RefreshCw, true],
+  ["errors", "Recent task errors", FileWarning, true],
   ["logs", "Activity log", ScrollText, false],
 ] as const;
 type Section = (typeof menu)[number][0];
@@ -129,8 +134,12 @@ export function Configuration(props: Props) {
             </div>
           )}
           {visited.pxe && <div hidden={section !== "pxe"}>
-            <PXEMenu admin={admin} onNotify={onNotify} images={props.images} />
+            <PXEMenu registration={settings?.settings.registration_mode} dualBoot={settings?.settings.dual_boot}
+              admin={admin} onNotify={onNotify} images={props.images} />
           </div>}
+          {admin && section === "network" && <NetworkReport url={settings?.public_url} />}
+          {admin && section === "storage" && <StorageReport images={props.images} onNotify={onNotify} />}
+          {admin && section === "errors" && <TaskErrors tasks={props.tasks} />}
           {admin && section === "users" && <Accounts username={props.username} onNotify={onNotify} />}
           {admin && visited.updates && <div hidden={section !== "updates"}>
             <Updates version={props.version} repo={settings?.github_repo} onNotify={onNotify} />

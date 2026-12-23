@@ -77,11 +77,9 @@ func (s *Server) handleUpdatePXESettings(w http.ResponseWriter, r *http.Request)
 		pairs["pxe_deploy_pin"] = hash
 		pxe.DeployPIN = "********"
 	}
-	for k, v := range pairs {
-		if err := s.store.SetSetting(k, v); err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
+	if err := s.store.SetSettings(pairs); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
 	}
 	s.store.AddAuditLog(currentUsername(r), "pxe_settings_update", "pxe_menu", pxe.MenuTitle, r.RemoteAddr)
 	writeJSON(w, http.StatusOK, pxe)
@@ -91,9 +89,13 @@ func (s *Server) handlePXEPreview(w http.ResponseWriter, r *http.Request) {
 	script := ipxe.RenderScript(ipxe.BootContext{
 		ServerURL: s.publicURLForRequest(r),
 
-		Host: &models.Host{Name: "Preview host", Enabled: true, BootMode: "uefi", Arch: "x86_64"},
-		MAC:  "aa:bb:cc:dd:ee:ff",
-		PXE:  s.store.GetPXESettings(),
+		// Match the console's dual-boot example, including the preferred loader.
+		Host: &models.Host{
+			Name: "Preview host", Enabled: true, BootMode: "uefi", Arch: "x86_64",
+			Disks: []models.Disk{{EFI: &models.EFILoaders{Windows: true, Shim: true}}},
+		},
+		MAC: "aa:bb:cc:dd:ee:ff",
+		PXE: s.store.GetPXESettings(),
 	})
 	writeJSON(w, http.StatusOK, map[string]string{"script": script})
 }
@@ -171,7 +173,7 @@ func (s *Server) handleRoomDeployAll(w http.ResponseWriter, r *http.Request) {
 			queued++
 			s.hub.Broadcast("task_update", t)
 			if req.WakeHosts {
-				_ = wol.Send(h.PrimaryMAC, room.BroadcastIP)
+				_ = wol.Send(h.PrimaryMAC, s.store.WakeAddress(room.BroadcastIP))
 			}
 		}
 	}
@@ -620,7 +622,7 @@ func (s *Server) handleBatchHosts(w http.ResponseWriter, r *http.Request) {
 					bcast = rm.BroadcastIP
 				}
 			}
-			if wol.Send(h.PrimaryMAC, bcast) == nil {
+			if wol.Send(h.PrimaryMAC, s.store.WakeAddress(bcast)) == nil {
 				affected++
 			}
 		}
@@ -647,7 +649,7 @@ func (s *Server) handleBatchHosts(w http.ResponseWriter, r *http.Request) {
 							bcast = rm.BroadcastIP
 						}
 					}
-					_ = wol.Send(h.PrimaryMAC, bcast)
+					_ = wol.Send(h.PrimaryMAC, s.store.WakeAddress(bcast))
 				}
 			}
 		}

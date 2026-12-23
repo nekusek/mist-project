@@ -460,6 +460,8 @@ export function App() {
               key={visit}
               intent={intent}
               interfaces={interfaces}
+              allowPartialGroup={settings?.settings.mcast_group_start === "minimum"}
+              dualBoot={settings?.settings.dual_boot}
               defaults={settings?.multicast_defaults ?? null}
               hosts={jump ? hosts.filter((h) => h.name === jump.name) : hosts}
               images={images}
@@ -471,6 +473,7 @@ export function App() {
           )}
           {tab === "images" && (
             <Images
+              defaults={settings?.settings}
               admin={admin}
               key={visit}
               create={intent === "new"}
@@ -494,6 +497,7 @@ export function App() {
           )}
           {tab === "configuration" && (
             <Configuration
+              tasks={tasks}
               admin={admin}
               username={username}
               version={dashboard?.version || auth.version}

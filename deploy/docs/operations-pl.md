@@ -142,11 +142,24 @@ W instalacji korzystającej z odrębnego szkolnego dnsmasq przejrzyj wygenerowan
 
 W sekcji **System** wybierz **Konfiguracja Mist**. Na stronie głównej sprawdzisz wersję serwera, stan usług i adresy interfejsów sieciowych.
 
-- **Ustawienia Mist** obejmują adres serwera, limit zadań i parametry multicastu.
+- **Ustawienia Mist** zawierają rozwijane sekcje. Użyj przycisku **Rozwiń wszystko**, aby przejrzeć wszystkie parametry.
+- **Sieć i DHCP** pokazuje tryb DHCP zapisany w konfiguracji Mist, interfejs, katalog TFTP oraz rozmiary i daty plików rozruchowych. Przy zewnętrznym DHCP sprawdź opcje rozruchowe w OPNsense. Obecność pliku na serwerze nie potwierdza jego pobrania przez komputer.
+- **Magazyn obrazów** pokazuje wolne miejsce i liczbę definicji obrazów. Przycisk **Dodaj magazyn** podłącza istniejący pusty katalog. Dla nowego dysku najpierw sprawdź montowanie.
+- **Ostatnie błędy zadań** pozwalają wyszukać komunikat z ostatnich zadań po komputerze, obrazie, treści błędu lub numerze zadania.
 - W **Menu PXE** wybierz widoczne pozycje i użyj strzałek w podglądzie, aby zmienić ich kolejność. Kliknij **Zapisz menu PXE**. W sekcji **Zapisany skrypt iPXE** sprawdzisz wynik.
 - Administrator może też zarządzać kontami i sprawdzać aktualizacje. Konto tylko do odczytu ma dostęp do strony głównej, podglądu menu PXE i dziennika zdarzeń.
 
 Przełączanie zakładek w obrębie konfiguracji zachowuje niezapisane zmiany formularzy ustawień serwera i PXE. Przed opuszczeniem konfiguracji zapisz każdy formularz osobno.
+
+### Ustawienia dla pracowni
+
+- **Rejestracja i inwentaryzacja** pozwala dopuścić wszystkie komputery, odświeżać dane tylko znanych komputerów lub wyłączyć rejestrację przez PXE. Po zarejestrowaniu pracowni możesz wybrać drugą opcję. Identyfikacja komputera po MAC nie zastępuje hasła do wdrożeń. Szybka rejestracja uzupełnia początek nazwy (1–9 znaków) o sześć ostatnich znaków adresu MAC.
+- **Rozruch UEFI** określa domyślny system po wykryciu obu programów rozruchowych. Indywidualny wybór w edycji komputera ma pierwszeństwo.
+- **Przechwytywanie i kompresja** ustawia system, tablicę partycji i poziom Zstandard dla nowych definicji obrazów. Aby sprawdzić szybkość przechwytywania na poziomie 1 dla istniejącego obrazu, zmień poziom w edycji tego obrazu.
+- **Wake-on-LAN** określa adres rozgłoszeniowy dla pakietów UDP na port 9. Osobny adres rozgłoszeniowy w starszej konfiguracji sali zachowuje pierwszeństwo.
+- **Ustawienia multicast** pozwalają wybrać m.in. grupę z zakresu 239.0.0.0/8 i limit przepływności. Przy uruchamianiu z zakładki Komputery domyślnie wymagane są wszystkie zaznaczone stanowiska. Po wybraniu startu z minimum sprawdź liczbę odbiorców w formularzu sesji. Po upływie czasu oczekiwania przesyłanie może ruszyć bez części grupy.
+- **Bezpieczeństwo logowania** ustawia czas nowych sesji panelu od 1 do 168 godzin. Domyślnie to 24 godziny.
+- **Import i eksport ustawień** przenosi 15 zapisanych parametrów między serwerami. Eksport pomija adres serwera, interfejs, menu PXE, konta, hasła i obrazy. Pełną kopię bazy danych wykonuj osobno. Po imporcie JSON przejrzyj różnice i wybierz **Wczytaj do formularza**. Sprawdź adresy rozgłoszeniowe i kliknij **Zapisz ustawienia**.
 
 ## Krótkie menu PXE i wdrażanie grupowe
 

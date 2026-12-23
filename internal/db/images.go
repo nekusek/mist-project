@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/mist-project/mist/internal/models"
@@ -62,11 +63,11 @@ func (s *Store) CreateImage(img *models.Image) (*models.Image, error) {
 	}
 	osType := img.OSType
 	if osType == "" {
-		osType = "windows"
+		osType = s.GetSetting("image_os", "windows")
 	}
 	layout := img.DiskLayout
 	if layout == "" {
-		layout = "gpt"
+		layout = s.GetSetting("image_layout", "gpt")
 	}
 	imgType := img.ImageType
 	if img.PartitionNumber > 0 {
@@ -82,6 +83,9 @@ func (s *Store) CreateImage(img *models.Image) (*models.Image, error) {
 		comp = "zstd"
 	}
 	zstdLevel := img.ZstdLevel
+	if zstdLevel == 0 {
+		zstdLevel, _ = strconv.Atoi(s.GetSetting("image_zstd", "3"))
+	}
 	if zstdLevel < 1 || zstdLevel > 19 {
 		zstdLevel = 3
 	}

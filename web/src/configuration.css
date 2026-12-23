@@ -180,3 +180,10 @@
   .cfg-content > :not([hidden]), .cfg-panel[open] > .cfg-fields { animation: appear 180ms ease-out; }
   .cfg-heading svg { transition: transform 160ms ease; }
 }
+.cfg-volume { display: grid; gap: 6px; padding: 14px 16px; }
+.cfg-volume + .cfg-volume { border-top: 1px solid var(--line); }
+.cfg-volume meter { width: 100%; }
+.cfg-volume span, .cfg-volume code { color: var(--sub); font-size: 12px; }
+.cfg-actions > .cfg-actions { padding: 0; }
+.cfg-layout aside { max-height: calc(100dvh - 32px); overflow-y: auto; }
+.cfg-fields .cfg-actions label.secondary { margin: 0; }

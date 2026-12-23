@@ -150,11 +150,15 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) setSessionCookie(w http.ResponseWriter, user *models.User) {
+	hours, _ := strconv.Atoi(s.store.GetSetting("session_hours", "24"))
+	if hours < 1 || hours > 168 {
+		hours = 24
+	}
 	token, err := signSession(s.cfg.JWTSecret, sessionClaims{
 		UserID: user.ID, Binding: sessionBinding(user.PasswordHash),
 		Username: user.Username,
 		Role:     user.Role,
-		Exp:      time.Now().Add(24 * time.Hour).Unix(),
+		Exp:      time.Now().Add(time.Duration(hours) * time.Hour).Unix(),
 	})
 	if err != nil {
 		return
@@ -163,7 +167,7 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, user *models.User) {
 		Name:     sessionCookieName,
 		Value:    token,
 		Path:     "/",
-		MaxAge:   86400,
+		MaxAge:   hours * 3600,
 		HttpOnly: true,
 		SameSite: http.SameSiteStrictMode, Secure: strings.HasPrefix(s.publicURLForRequest(nil), "https://"),
 	})
@@ -218,40 +222,6 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 
 		"github_repo": s.cfg.GitHubRepo,
 	})
-}
-
-func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
-	var req map[string]string
-	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid json")
-		return
-	}
-	for k, v := range req {
-		if k == "public_url" {
-			if err := s.setPublicURL(v); err != nil {
-				writeError(w, 400, err.Error())
-				return
-			}
-			continue
-		}
-		switch k {
-		case "mcast_interface", "mcast_max_bitrate", "mcast_ttl", "mcast_min_receivers", "mcast_max_wait_sec":
-		case "max_active_tasks":
-			n, e := strconv.Atoi(v)
-			if e != nil || n < 1 || n > 1000 {
-				writeError(w, 400, "Invalid active task limit")
-				return
-			}
-		default:
-			writeError(w, 400, "Unsupported setting")
-			return
-		}
-		if err := s.store.SetSetting(k, v); err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (s *Server) handleCheckUpdates(w http.ResponseWriter, r *http.Request) {
@@ -349,7 +319,7 @@ func (s *Server) handleRoomWOL(w http.ResponseWriter, r *http.Request) {
 	}
 	sent := 0
 	for _, h := range hosts {
-		if err := wol.Send(h.PrimaryMAC, room.BroadcastIP); err == nil {
+		if err := wol.Send(h.PrimaryMAC, s.store.WakeAddress(room.BroadcastIP)); err == nil {
 			sent++
 		}
 	}
@@ -506,7 +476,7 @@ func (s *Server) handleHostWOL(w http.ResponseWriter, r *http.Request) {
 			bcast = rm.BroadcastIP
 		}
 	}
-	if err := wol.Send(host.PrimaryMAC, bcast); err != nil {
+	if err := wol.Send(host.PrimaryMAC, s.store.WakeAddress(bcast)); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -571,7 +541,7 @@ func (s *Server) handleHostTask(taskType string) http.HandlerFunc {
 					bcast = rm.BroadcastIP
 				}
 			}
-			_ = wol.Send(host.PrimaryMAC, bcast)
+			_ = wol.Send(host.PrimaryMAC, s.store.WakeAddress(bcast))
 		}
 		writeJSON(w, http.StatusCreated, task)
 	}
@@ -717,9 +687,7 @@ func (s *Server) handleCancelMulticast(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-func (s *Server) setPublicURL(v string) error {
-	s.cfgMu.Lock()
-	defer s.cfgMu.Unlock()
+func (s *Server) setPublicURLLocked(v string) error {
 	cfg := *s.cfg
 	cfg.PublicURL = strings.TrimRight(v, "/")
 	if err := cfg.WriteChain(); err != nil {

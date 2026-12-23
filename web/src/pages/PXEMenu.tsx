@@ -9,9 +9,11 @@ interface Props {
   onNotify: NotifyFn;
   images: DiskImage[];
   admin: boolean;
+  registration?: string;
+  dualBoot?: string;
 }
 
-export function PXEMenu({ onNotify, images, admin }: Props) {
+export function PXEMenu({ onNotify, images, admin, registration, dualBoot }: Props) {
   const [pxe, setPXE] = useState<PXESettings>({
     extended: false,
     menu_title: "Mist Project Boot Console",
@@ -53,9 +55,11 @@ export function PXEMenu({ onNotify, images, admin }: Props) {
       : !captured
         ? tr("Capture and enable an image first.")
         : tr("Password required before image selection.");
+  const disabled = registration === "disabled";
   const allItems = pxe.order ? pxe.order.split(",") : Object.keys(labels);
   // Keep the relative positions of hidden items when rearranging the compact menu.
   const order = allItems.filter((id) => {
+    if (disabled && ["quickreg", "fullreg", "inventory"].includes(id)) return false;
     if (id === "local" || id === "quickreg") return true;
     if (id === "menu_deploy") return pxe.show_quick_image;
     if (id === "menu_capture") return pxe.show_capture;
@@ -64,7 +68,7 @@ export function PXEMenu({ onNotify, images, admin }: Props) {
     if (id === "menu_multicast") return pxe.show_multicast && hasPassword;
     return true;
   });
-  const defaultItem = pxe.extended ? pxe.default_item : "local";
+  const defaultItem = pxe.extended && !disabled ? pxe.default_item : "local";
   const move = (i: number, offset: number) => {
     const next = [...allItems];
     const a = next.indexOf(order[i]),
@@ -91,13 +95,16 @@ export function PXEMenu({ onNotify, images, admin }: Props) {
       setPXE(res.pxe);
       setCustomBG(res.custom_background);
       setState("ready");
-      void loadPreview();
     } catch {
       setState("error");
     }
   }
 
   useEffect(() => { void load(); }, []);
+
+  useEffect(() => {
+    if (state === "ready") void loadPreview();
+  }, [registration, dualBoot, state]);
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -174,7 +181,7 @@ export function PXEMenu({ onNotify, images, admin }: Props) {
                     onChange={(e) => setPXE({ ...pxe, timeout_sec: Number(e.target.value) })} />
                 </label>
                 <label>{tr("Default Action")}
-                  <select disabled={!pxe.extended} value={defaultItem}
+                  <select disabled={!pxe.extended || disabled} value={defaultItem}
                     onChange={(e) => setPXE({ ...pxe, default_item: e.target.value })}>
                     <option value="local">{tr("Local Disk")}</option>
                     <option value="quickreg">{tr("Quick Register")}</option>
@@ -188,6 +195,9 @@ export function PXEMenu({ onNotify, images, admin }: Props) {
               </fieldset>
             </ConfigGroup>
             <ConfigGroup title="Menu entries" initial>
+              {registration && registration !== "all" && (
+                <p className="cfg-message">{tr(disabled ? "PXE registration is disabled in Mist Settings." : "Registration is available only on known computers.")}</p>
+              )}
               <fieldset disabled={!admin || saving}>
                 {options.map(([key, label]) => {
                   if (!pxe.extended && (key === "show_multicast" || key === "show_diag")) return null;
@@ -272,7 +282,7 @@ export function PXEMenu({ onNotify, images, admin }: Props) {
                   </div>
                 ))}
               </div>
-              <small>{defaultItem === "local" ? tr("Computer default") : labels[defaultItem]} · {pxe.timeout_sec} s</small>
+              <small>{defaultItem === "local" ? tr("{0} by default", dualBoot === "ubuntu" ? "Ubuntu" : "Windows") : labels[defaultItem]} · {pxe.timeout_sec} s</small>
             </div>
             <p className="cfg-message">{admin && tr("Use the arrows to reorder entries.")} {tr("Dual-boot UEFI preview. The available systems and the default depend on each computer. Move both boot entries together.")}</p>
           </ConfigPanel>

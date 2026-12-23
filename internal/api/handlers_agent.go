@@ -200,7 +200,7 @@ func (s *Server) handleIPXEJoinMulticast(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleAgentRooms(w http.ResponseWriter, r *http.Request) {
-	if !s.validAgentToken(r) {
+	if s.agentRegistration(r) == nil {
 		writeError(w, http.StatusUnauthorized, "invalid agent token")
 		return
 	}
@@ -213,7 +213,8 @@ func (s *Server) handleAgentRooms(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
-	if !s.validAgentToken(r) {
+	claims := s.agentRegistration(r)
+	if claims == nil {
 		writeError(w, http.StatusUnauthorized, "invalid agent token")
 		return
 	}
@@ -245,7 +246,7 @@ func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 	}
 
 	mac := db.NormalizeMAC(req.PrimaryMAC)
-	claims, _ := verifySession(s.cfg.JWTSecret+":pxe:"+s.cfg.AgentToken, r.Header.Get("X-Mist-Agent-Token"))
+
 	var host *models.Host
 	var err error
 	bootFound := false
@@ -277,10 +278,15 @@ func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	policy := s.store.GetPXESettings().RegistrationMode
+	if policy == "disabled" || (host == nil && policy == "known") {
+		writeError(w, 403, "PXE registration disabled for this workstation")
+		return
+	}
 	if host == nil {
 		name := strings.TrimSpace(req.Name)
 		if name == "" {
-			name = "pc-" + strings.ReplaceAll(mac[9:], ":", "")
+			name = s.store.GetSetting("host_prefix", "pc-") + strings.ReplaceAll(mac[9:], ":", "")
 		}
 		host, err = s.store.CreateHost(&models.Host{
 			Name:            name,
@@ -589,9 +595,12 @@ func (s *Server) grant(scope, mac string, id int64) string {
 	token, _ := signSession(s.cfg.JWTSecret+":pxe:"+s.cfg.AgentToken, sessionClaims{Username: mac, Role: scope, UserID: id, Exp: time.Now().Add(10 * time.Minute).Unix()})
 	return token
 }
-func (s *Server) validAgentToken(r *http.Request) bool {
+func (s *Server) agentRegistration(r *http.Request) *sessionClaims {
 	c, err := verifySession(s.cfg.JWTSecret+":pxe:"+s.cfg.AgentToken, r.Header.Get("X-Mist-Agent-Token"))
-	return err == nil && c.Role == "register" && c.Username != ""
+	if err != nil || c.Role != "register" || c.Username == "" {
+		return nil
+	}
+	return c
 }
 func (s *Server) handleClaim(w http.ResponseWriter, r *http.Request) {
 	id, err := parseIDParam(r, "id")

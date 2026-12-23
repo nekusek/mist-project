@@ -241,19 +241,22 @@ type AuditLog struct {
 }
 
 type PXESettings struct {
-	Extended       bool   `json:"extended"`
-	Order          string `json:"order"`
-	MenuTitle      string `json:"menu_title"`
-	TimeoutSec     int    `json:"timeout_sec"`
-	DefaultItem    string `json:"default_item"`
-	Theme          string `json:"theme"`
-	DeployPIN      string `json:"deploy_pin"`
-	KernelArgs     string `json:"kernel_args"`
-	ShowQuickImage bool   `json:"show_quick_image"`
-	ShowCapture    bool   `json:"show_capture"`
-	ShowMulticast  bool   `json:"show_multicast"`
-	ShowDiag       bool   `json:"show_diag"`
-	UseBackground  bool   `json:"use_background"`
+	// Server policies are not writable through the PXE menu endpoint.
+	RegistrationMode string `json:"-"`
+	DualBoot         string `json:"-"`
+	Extended         bool   `json:"extended"`
+	Order            string `json:"order"`
+	MenuTitle        string `json:"menu_title"`
+	TimeoutSec       int    `json:"timeout_sec"`
+	DefaultItem      string `json:"default_item"`
+	Theme            string `json:"theme"`
+	DeployPIN        string `json:"deploy_pin"`
+	KernelArgs       string `json:"kernel_args"`
+	ShowQuickImage   bool   `json:"show_quick_image"`
+	ShowCapture      bool   `json:"show_capture"`
+	ShowMulticast    bool   `json:"show_multicast"`
+	ShowDiag         bool   `json:"show_diag"`
+	UseBackground    bool   `json:"use_background"`
 }
 
 type BandwidthPoint struct {
@@ -276,6 +279,7 @@ type DiskUsage struct {
 }
 
 type MulticastDefaults struct {
+	Address      string `json:"address"`
 	Interface    string `json:"interface"`
 	MinReceivers int    `json:"min_receivers"`
 	MaxWaitSec   int    `json:"max_wait_sec"`

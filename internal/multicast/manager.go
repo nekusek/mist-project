@@ -28,6 +28,8 @@ var (
 	bitrateRe   = regexp.MustCompile(`^[1-9][0-9]{0,9}[kKmMgG]?$`)
 )
 
+func ValidBitrate(value string) bool { return value == "" || bitrateRe.MatchString(value) }
+
 type StartRequest struct {
 	Name         string  `json:"name"`
 	Port         int     `json:"port"`
@@ -142,11 +144,11 @@ func (m *Manager) StartSession(req StartRequest) (*models.MulticastSession, erro
 		req.TTL = defaults.TTL
 	}
 	if req.McastAddr == "" {
-		req.McastAddr = "239.10.10.10"
+		req.McastAddr = defaults.Address
 	}
 
 	group := net.ParseIP(req.McastAddr)
-	if group == nil || group.To4() == nil || group.To4()[0] != 239 || req.TTL > 255 || req.MaxWaitSec > 3600 || req.MinReceivers > 4096 || (req.MaxBitrate != "" && !bitrateRe.MatchString(req.MaxBitrate)) || len(req.Name) > 100 {
+	if group == nil || group.To4() == nil || group.To4()[0] != 239 || req.TTL > 255 || req.MaxWaitSec > 3600 || req.MinReceivers > 4096 || !ValidBitrate(req.MaxBitrate) || len(req.Name) > 100 {
 		return nil, errors.New("Invalid multicast parameters (use 239.0.0.0/8)")
 	}
 	if req.Interface != "" {
@@ -218,7 +220,7 @@ func (m *Manager) StartSession(req StartRequest) (*models.MulticastSession, erro
 					broadcast = room.BroadcastIP
 				}
 			}
-			if e = wol.Send(h.PrimaryMAC, broadcast); e != nil {
+			if e = wol.Send(h.PrimaryMAC, m.store.WakeAddress(broadcast)); e != nil {
 				m.store.AddAuditLog("multicast", "wol_failed", h.Name, e.Error(), "")
 			}
 		}

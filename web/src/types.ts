@@ -262,7 +262,20 @@ export interface NetInterfaceInfo {
   up: boolean;
 }
 
+export interface BootStatus {
+  mode: string;
+  interface: string;
+  tftp: string;
+  dhcp_start: string;
+  dhcp_end: string;
+  gateway: string;
+  dns: string;
+  mcast_port: number;
+  files: { name: string; size: number; modified: number }[];
+}
+
 export interface MulticastDefaults {
+  address: string;
   interface: string;
   min_receivers: number;
   max_wait_sec: number;

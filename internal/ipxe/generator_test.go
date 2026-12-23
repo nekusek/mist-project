@@ -219,3 +219,33 @@ func TestUEFILocalSystems(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+func TestRegistrationPolicyAndDualBoot(t *testing.T) {
+	ctx := BootContext{Arch: "x86_64", BootMode: "uefi", AgentToken: "ticket", PXE: models.PXESettings{
+		RegistrationMode: "known", DualBoot: "ubuntu", Extended: true, DefaultItem: "quickreg", ShowQuickImage: true, DeployPIN: "set",
+	}}
+	checkBlocked := func(preferred string) {
+		t.Helper()
+		script := RenderScript(ctx)
+		for _, id := range []string{"quickreg", "fullreg", "item inventory", "mist_agent_token="} {
+			if strings.Contains(script, id) {
+				t.Fatalf("unexpected %q in restricted menu", id)
+			}
+		}
+		if !strings.Contains(script, "choose --default "+preferred+" --timeout") {
+			t.Fatalf("missing fallback %s", preferred)
+		}
+	}
+	checkBlocked("windows")
+	ctx.Host = &models.Host{Disks: []models.Disk{{EFI: &models.EFILoaders{Windows: true, Shim: true}}}}
+	if !strings.Contains(RenderScript(ctx), "mist_agent_token=ticket") {
+		t.Fatal("known host cannot refresh inventory")
+	}
+	ctx.PXE.RegistrationMode = "disabled"
+	checkBlocked("ubuntu")
+	ctx.Host.LocalBoot = "windows"
+	checkBlocked("windows")
+	ctx.Host.LocalBoot = ""
+	ctx.Host.Disks[0].EFI.Shim = false
+	checkBlocked("windows")
+}

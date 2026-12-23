@@ -105,6 +105,7 @@ func (s *Server) Router() http.Handler {
 			priv.Get("/dashboard", s.handleDashboard)
 			priv.Get("/bandwidth", s.handleBandwidth)
 			priv.Get("/network/interfaces", s.handleListInterfaces)
+			priv.Get("/network/boot", s.handleBootStatus)
 			priv.Get("/settings", s.handleGetSettings)
 			priv.Put("/settings", s.handleUpdateSettings)
 			priv.Get("/updates/check", s.handleCheckUpdates)

@@ -4,7 +4,6 @@ import {
   ChevronDown,
   ChevronRight,
   Disc,
-  HardDrive,
   ShieldCheck,
   Lock,
   Pencil,
@@ -16,8 +15,10 @@ import { ConfirmModal } from "../components/ConfirmModal";
 import { Modal } from "../components/Modal";
 import type { DiskImage, DiskUsage, NotifyFn } from "../types";
 import { formatBytes } from "../utils/format";
+import { AddStorage } from "../components/AddStorage";
 
 interface Props {
+  defaults?: Record<string, string>;
   admin: boolean;
   create?: boolean;
   images: DiskImage[];
@@ -25,15 +26,18 @@ interface Props {
   onNotify: NotifyFn;
 }
 
-export function Images({ admin, create, images, onRefresh, onNotify }: Props) {
+export function Images({ admin, create, images, onRefresh, onNotify, defaults }: Props) {
+  const defaultOS = defaults?.image_os || "windows";
+  const defaultLayout = defaults?.image_layout || "gpt";
+  const defaultLevel = Number(defaults?.image_zstd || 3);
   const [modalOpen, setModalOpen] = useState(!!create);
   const [editing, setEditing] = useState<DiskImage | null>(null);
   const [expandedID, setExpandedID] = useState<number | null>(null);
   const [confirmImg, setConfirmImg] = useState<DiskImage | null>(null);
 
   const [name, setName] = useState("");
-  const [osType, setOSType] = useState("windows");
-  const [layout, setLayout] = useState("gpt");
+  const [osType, setOSType] = useState(defaultOS);
+  const [layout, setLayout] = useState(defaultLayout);
   const [volume, setVolume] = useState("");
   const [volumes, setVolumes] = useState<Record<string, DiskUsage>>({});
   useEffect(() => {
@@ -42,28 +46,9 @@ export function Images({ admin, create, images, onRefresh, onNotify }: Props) {
       .then(setVolumes)
       .catch(() => onNotify(tr("Cannot read storage locations"), "error"));
   }, [images]);
-  const [storageOpen, setStorageOpen] = useState(false);
-  const [attaching, setAttaching] = useState(false);
-  const [storageError, setStorageError] = useState("");
-  const attachStorage = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const form = new FormData(e.currentTarget);
-    const name = String(form.get("name")).trim();
-    setAttaching(true);
-    setStorageError("");
-    try {
-      setVolumes(await api.attachStorage(name, String(form.get("path")).trim()));
-      setStorageOpen(false);
-      onNotify(tr("Storage added. Choose it when creating a new image."));
-    } catch (err) {
-      setStorageError(err instanceof Error ? err.message : "Could not save storage configuration");
-    } finally {
-      setAttaching(false);
-    }
-  };
   const [partition, setPartition] = useState(1);
   const [imageType, setImageType] = useState("single_disk_resizable");
-  const [zstdLevel, setZstdLevel] = useState(3);
+  const [zstdLevel, setZstdLevel] = useState(defaultLevel);
   const [resizable, setResizable] = useState(true);
   const [isProtected, setIsProtected] = useState(false);
   const [isEnabled, setIsEnabled] = useState(true);
@@ -72,12 +57,12 @@ export function Images({ admin, create, images, onRefresh, onNotify }: Props) {
   const openCreate = () => {
     setEditing(null);
     setName("");
-    setOSType("windows");
-    setLayout("gpt");
+    setOSType(defaultOS);
+    setLayout(defaultLayout);
     setVolume("");
     setPartition(1);
     setImageType("single_disk_resizable");
-    setZstdLevel(3);
+    setZstdLevel(defaultLevel);
     setResizable(true);
     setIsProtected(false);
     setIsEnabled(true);
@@ -141,18 +126,7 @@ export function Images({ admin, create, images, onRefresh, onNotify }: Props) {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {admin && (
-            <button
-              className="secondary"
-              onClick={() => {
-                setStorageError("");
-                setStorageOpen(true);
-              }}
-            >
-              <HardDrive size={16} />
-              {tr("Add storage")}
-            </button>
-          )}
+          {admin && <AddStorage onAdded={setVolumes} onNotify={onNotify} />}
           <button
             onClick={openCreate}
             className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 text-sm font-medium cursor-pointer"
@@ -161,48 +135,6 @@ export function Images({ admin, create, images, onRefresh, onNotify }: Props) {
           </button>
         </div>
       </div>
-      <Modal title={tr("Add storage")} open={storageOpen} onClose={() => setStorageOpen(false)}>
-        <form className="space-y-4 text-sm" onSubmit={attachStorage}>
-          <p>
-            {tr(
-              "Use an existing empty directory on the Mist server under /mnt, /srv or /media. For a separate disk, check that it is mounted first.",
-            )}
-          </p>
-          <label className="block">
-            {tr("Storage name")}
-            <input
-              name="name"
-              className="field"
-              placeholder="ssd-2"
-              required
-              pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{0,127}"
-              maxLength={128}
-            />
-          </label>
-          <label className="block">
-            {tr("Server directory")}
-            <input name="path" className="field font-mono" placeholder="/mnt/ssd-2" required />
-          </label>
-          <p className="text-xs text-slate-500">
-            {tr(
-              "Mist checks write access and creates a .mist-volume marker. Existing images stay in place. A folder on the same disk shares its free space.",
-            )}
-          </p>
-          {storageError && (
-            <p role="alert" className="text-rose-600">
-              {tr(storageError)}
-            </p>
-          )}
-          <div className="flex justify-end gap-2">
-            <button type="button" className="secondary" onClick={() => setStorageOpen(false)}>
-              {tr("Cancel")}
-            </button>
-            <button className="primary" disabled={attaching}>
-              {tr("Connect storage")}
-            </button>
-          </div>
-        </form>
-      </Modal>
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {Object.entries(volumes).map(([name, v]) => (
           <div key={name} className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 text-xs">

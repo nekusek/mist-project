@@ -110,6 +110,7 @@ func (s *Store) GetMulticastDefaults(fallbackIface string) models.MulticastDefau
 		ttl = 1
 	}
 	return models.MulticastDefaults{
+		Address:      s.GetSetting("mcast_addr", "239.10.10.10"),
 		Interface:    s.GetSetting("mcast_interface", fallbackIface),
 		MinReceivers: minR,
 		MaxWaitSec:   maxWait,
@@ -156,4 +157,30 @@ func (s *Store) FinishFirstLogin(u *models.User, hash string) error {
 		return errors.New("initial password already changed")
 	}
 	return nil
+}
+
+// SetSettings commits a multi-field form as one change.
+func (s *Store) SetSettings(values map[string]string) error {
+	if len(values) == 0 {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for key, value := range values {
+		if _, err = tx.Exec("INSERT INTO settings (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", key, value); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// A legacy room with its own directed broadcast takes precedence.
+func (s *Store) WakeAddress(roomBroadcast string) string {
+	if roomBroadcast != "" && roomBroadcast != "255.255.255.255" {
+		return roomBroadcast
+	}
+	return s.GetSetting("wol_broadcast", "255.255.255.255")
 }

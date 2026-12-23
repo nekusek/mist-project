@@ -92,7 +92,7 @@ func (s *Server) requireAdmin(next http.Handler) http.Handler {
 			writeError(w, http.StatusUnauthorized, "invalid or expired session")
 			return
 		}
-		if claims.Role != "admin" && !(claims.Role == "viewer" && r.Method == "GET" && !strings.HasSuffix(r.URL.Path, "/users")) {
+		if claims.Role != "admin" && !(claims.Role == "viewer" && r.Method == "GET" && !strings.HasSuffix(r.URL.Path, "/users") && r.URL.Path != "/api/v1/network/boot") {
 			writeError(w, http.StatusForbidden, "admin access required")
 			return
 		}
