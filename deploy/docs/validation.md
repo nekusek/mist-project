@@ -47,3 +47,24 @@ Skrypty QEMU korzystają z TCG. Nie wymagają KVM ani fizycznych dysków. Urucho
 3. Na dyskach testowych sprawdź MBR, FAT32/EFI, MSR, Recovery, NTFS, XFS, Btrfs, Windows 10/11, dual boot i rozruch po zmianie sprzętu. Testowanie samej zawartości partycji nie gwarantuje prawidłowych wpisów NVRAM, BCD ani rozruchu Windows. Nie zakładaj obsługi macierzy, wielourządzeniowego Btrfs ani szyfrowania.
 4. Zmierz długie transfery dla 2, 5, 15 i pełnej liczby odbiorców. Zbadaj wolnego klienta, utratę łącza podczas zapisu, równoległe sesje, IGMP i routing między VLAN-ami. Porównaj skompresowane bajty na sekundę, retransmisje, odrzucenia i czas od startu do końca na najwolniejszym stanowisku. Wynik małego testu ext4 nie jest benchmarkiem.
 5. Zaplanuj odrębny projekt zaufanego agenta z bezpiecznym wydawaniem i unieważnianiem tożsamości przed wykonywaniem skryptów, Snapinów, zmian nazw i dołączaniem do AD. Wiele fizycznych dysków wymaga stabilnego mapowania celu i kontroli każdej pary źródło–cel. Obecna wersja odrzuca wieloznaczny wybór.
+
+## Weryfikacja obrazu przed Deploy
+
+Porównanie z wersją `bdf9588` na Linux amd64 z Go 1.26.12 i limitem dwóch rdzeni. Oba warianty uruchamiano naprzemiennie w losowej kolejności z tymi samymi testami. Plik 128 MiB znajdował się w tmpfs. Wyniki to mediany z pięciu serii.
+
+| Próba | Przed | Po |
+|---|---:|---:|
+| Pierwsza weryfikacja SHA256, jeden klient | 135 ms | 138 ms |
+| Pierwsza weryfikacja tego samego pliku, 8 klientów jednocześnie, czas do zakończenia wszystkich żądań | 542 ms | 130 ms |
+| Wysłanie 128 MiB przez HTTP/1.1 na localhost, jeden klient | 71 ms | 67 ms |
+
+Największa różnica dotyczy wspólnej weryfikacji. W próbie jednego klienta różnice były niewielkie względem rozrzutu pomiarów. Każda próba SHA256 zaczyna od pustej pamięci podręcznej Mist. System operacyjny ma już dane w RAM. Test HTTP przechodzi przez serwer, autoryzację zadania i odczyt pliku. Pomiar pomija dekompresję, Partclone i zapis na dysku klienta. Nie można z niego wyliczyć czasu przywracania pracowni.
+
+Po zbudowaniu panelu uruchom w katalogu repozytorium poniższe polecenia. Do odtworzenia warunków testu ustaw TMPDIR na zapisywalny katalog w tmpfs z odpowiednią ilością miejsca.
+
+```sh
+go test -run '^$' -bench '^BenchmarkColdDigest$' -benchtime=2x -count=5 ./internal/storage
+go test -run '^$' -bench '^BenchmarkDeployHTTP$' -benchtime=10x -count=5 ./internal/api
+```
+
+W pracowni porównuj ten sam obraz i sprzęt. Zmierz osobno czas od rozpoczęcia zadania do startu Partclone i czas do zakończenia całego wdrożenia. Odróżnij pierwszy start po restarcie Mist od kolejnych wdrożeń. Porównuj unicast z unicastem oraz multicast z multicastem przy tej samej liczbie odbiorców.

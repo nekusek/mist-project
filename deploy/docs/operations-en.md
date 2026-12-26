@@ -192,6 +192,8 @@ Choose `external` to keep school DHCP in charge. The installer configures local 
 
 ## Verification and maintenance
 
+In the source build, simultaneous requests for the same unchanged partition share a single SHA256 scan after a server restart. Each manifest is still checked against its own stored checksum when available. Manual verification forces a fresh read. For large images, finish verification before starting a classroom deployment. Existing images and PXE clients need no changes. [Server benchmarks and limitations (Polish)](validation.md#weryfikacja-obrazu-przed-deploy).
+
 * [Baseline review and implementation order](audit.md)
 * [Network, Cisco, Proxmox and multicast troubleshooting](multicast-igmp.md)
 * [Reproducible lab tests and limitations](validation.md)

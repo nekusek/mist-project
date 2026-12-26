@@ -23,6 +23,7 @@ type Manager struct {
 	TFTPDir   string
 	verifyMu  sync.Mutex
 	verified  map[string]fileStamp
+	verifying map[string]chan struct{}
 }
 
 func New(imagesDir, tftpDir string) (*Manager, error) {
@@ -188,41 +189,93 @@ type fileStamp struct {
 	sum  string
 }
 
+func sameVersion(a, b os.FileInfo) bool {
+	return os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime())
+}
+
+// Multiple hosts can request the same image just after a restart. Only one
+// reader hashes a given path. Waiters re-stat it, so they check their own
+// size and never inherit another host's cancellation or a stale digest.
 func (m *Manager) digest(ctx context.Context, path string, size int64, force bool) (string, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return "", err
+	for {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			return "", err
+		}
+		if !info.Mode().IsRegular() || info.Size() <= 0 || (size > 0 && info.Size() != size) {
+			return "", fmt.Errorf("invalid size or file type: %s", filepath.Base(path))
+		}
+		m.verifyMu.Lock()
+		if done := m.verifying[path]; done != nil {
+			m.verifyMu.Unlock()
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-done:
+				continue
+			}
+		}
+		if stamp, ok := m.verified[path]; !force && ok && sameVersion(info, stamp.info) {
+			m.verifyMu.Unlock()
+			return stamp.sum, nil
+		}
+		if m.verifying == nil {
+			m.verifying = make(map[string]chan struct{})
+		}
+		done := make(chan struct{})
+		m.verifying[path] = done
+		delete(m.verified, path)
+		m.verifyMu.Unlock()
+
+		sum, err := hashFile(ctx, path, info)
+		m.verifyMu.Lock()
+		if err == nil {
+			m.verified[path] = fileStamp{info, sum}
+		}
+		delete(m.verifying, path)
+		close(done)
+		m.verifyMu.Unlock()
+		return sum, err
 	}
-	if !info.Mode().IsRegular() || info.Size() <= 0 || (size > 0 && info.Size() != size) {
-		return "", fmt.Errorf("invalid size or file type: %s", filepath.Base(path))
-	}
-	m.verifyMu.Lock()
-	stamp, ok := m.verified[path]
-	m.verifyMu.Unlock()
-	if !force && ok && os.SameFile(info, stamp.info) && info.ModTime() == stamp.info.ModTime() && info.Size() == stamp.info.Size() {
-		return stamp.sum, nil
-	}
+}
+
+func hashFile(ctx context.Context, path string, info os.FileInfo) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", err
 	}
 	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	if !sameVersion(info, opened) {
+		return "", errors.New("image file changed before verification")
+	}
 	h := sha256.New()
-	for {
+	buf := make([]byte, min(info.Size(), 256<<10))
+	for remaining := info.Size(); remaining > 0; {
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		if _, err := io.CopyN(h, f, 4<<20); err == io.EOF {
-			break
-		} else if err != nil {
+		block := buf[:min(int64(len(buf)), remaining)]
+		if _, err := io.ReadFull(f, block); err != nil {
 			return "", err
 		}
+		h.Write(block)
+		remaining -= int64(len(block))
 	}
-	sum := hex.EncodeToString(h.Sum(nil))
-	m.verifyMu.Lock()
-	m.verified[path] = fileStamp{info, sum}
-	m.verifyMu.Unlock()
-	return sum, nil
+	after, err := os.Lstat(path)
+	if err != nil {
+		return "", err
+	}
+	if !sameVersion(info, after) {
+		return "", errors.New("image file changed during verification")
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 func (m *Manager) Validate(ctx context.Context, dir string, manifest *models.ImageManifest, capture, force bool) error {

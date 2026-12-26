@@ -556,39 +556,25 @@ func (s *Server) handleStreamDeployFile(w http.ResponseWriter, r *http.Request) 
 	}
 	offset, total := deployRange(manifest, filename, stat.Size())
 	sample := transferSample{at: time.Now()}
-	buf := make([]byte, 256*1024)
-	var sent int64
-
-	for {
-		n, readErr := f.Read(buf)
-		if n > 0 {
-			wn, writeErr := w.Write(buf[:n])
-			sent += int64(wn)
-			if writeErr != nil {
-				return
-			}
-			if speed := sample.rate(time.Now(), sent); speed >= 0 {
-				if !s.validTaskToken(r, task) {
-					return
-				}
-				// For metadata or an unknown file keep the last client report.
-				if total > 0 && sent <= stat.Size() {
-					done := offset + sent
-					pct, eta := deployProgress(done, total, speed)
-					_ = s.store.UpdateTaskProgress(task.ID, "active", pct, speed, done, total, eta, "", "", "")
-					if updated, err := s.store.GetTask(task.ID); err == nil {
-						s.hub.Broadcast("task_update", updated)
-					}
-				}
+	streamDeploy(r, w, f, stat.Size(), func(sent int64) bool {
+		speed := sample.rate(time.Now(), sent)
+		if speed < 0 {
+			return true
+		}
+		if !s.validTaskToken(r, task) {
+			return false
+		}
+		// For metadata or an unknown file keep the last client report.
+		if total > 0 {
+			done := offset + sent
+			pct, eta := deployProgress(done, total, speed)
+			_ = s.store.UpdateTaskProgress(task.ID, "active", pct, speed, done, total, eta, "", "", "")
+			if updated, err := s.store.GetTask(task.ID); err == nil {
+				s.hub.Broadcast("task_update", updated)
 			}
 		}
-		if readErr == io.EOF {
-			break
-		}
-		if readErr != nil {
-			return
-		}
-	}
+		return true
+	})
 }
 
 func (s *Server) grant(scope, mac string, id int64) string {

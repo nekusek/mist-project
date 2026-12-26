@@ -234,6 +234,10 @@ W DHCP zapisz dotychczasową nazwę pliku startowego. Tylko dla testowego adresu
 2. W **Obrazy dysków → Dodaj magazyn** podaj unikalną nazwę, np. `ssd-2`, i istniejący pusty katalog pod `/mnt`, `/srv` lub `/media`. Nie używaj dowiązań symbolicznych. Mist dopuszcza systemowy katalog `lost+found`.
 3. Kliknij **Podłącz magazyn**. Mist sprawdzi możliwość zapisu i tworzenia twardych dowiązań, zapisze znacznik `.mist-volume` i zaktualizuje konfigurację. W **Nowy obraz** wybierz nową lokalizację. Restart nie jest potrzebny. Panel nie formatuje ani nie montuje dysków i nie przenosi istniejących obrazów.
 
+### Szybszy start wdrożenia grupowego w wersji źródłowej
+
+Po restarcie serwera pierwsze żądanie sprawdza sumy kontrolne plików obrazu. Kolejne komputery czekające na ten sam plik korzystają z wyniku wspólnego odczytu. Każda kontrola nadal porównuje wynik z sumą zapisaną w manifeście, jeśli jest dostępna. Ręczna weryfikacja wymusza ponowne odczytanie danych. Przy dużych obrazach warto zakończyć ją przed uruchomieniem pracowni. Nie trzeba ponownie przechwytywać obrazów ani zmieniać ustawień klientów. [Pomiary i procedura testowa](validation.md#weryfikacja-obrazu-przed-deploy).
+
 **Zasady przechowywania i konfiguracja ręczna**
 
 
