@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/csv"
 	"fmt"
 	"image/png"
@@ -11,10 +12,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mist-project/mist/internal/db"
 	"github.com/mist-project/mist/internal/ipxe"
 	"github.com/mist-project/mist/internal/models"
+	"github.com/mist-project/mist/internal/scheduler"
 	"github.com/mist-project/mist/internal/wol"
 )
 
@@ -163,7 +166,16 @@ func (s *Server) handleRoomDeployAll(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "image_id required")
 		return
 	}
-	hosts, _ := s.store.ListHosts(&id)
+	img, err := s.store.GetImage(imageID)
+	if err != nil || !img.IsEnabled || img.CapturedAt == nil {
+		writeError(w, http.StatusConflict, "Select an enabled, captured image")
+		return
+	}
+	hosts, err := s.store.ListHosts(&id)
+	if err != nil {
+		writeError(w, 500, err.Error())
+		return
+	}
 	queued := 0
 	for _, h := range hosts {
 		if !h.Enabled {
@@ -400,7 +412,43 @@ func (s *Server) handleCreateSchedule(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "Invalid schedule action or target")
 		return
 	}
-	if st.TargetType == "all" && st.Action != "wol" {
+	switch st.ScheduleType {
+	case "once":
+		if st.RunAt == nil || !st.RunAt.After(time.Now()) {
+			writeError(w, 400, "Choose a future date and time")
+			return
+		}
+		st.CronExpr = ""
+	case "recurring":
+		if !scheduler.ValidCron(st.CronExpr) {
+			writeError(w, 400, "Invalid cron expression")
+			return
+		}
+		st.RunAt = nil
+	default:
+		writeError(w, 400, "Invalid schedule type")
+		return
+	}
+	switch st.TargetType {
+	case "host":
+		host, err := s.store.GetHost(st.TargetID)
+		if err != nil || !host.Enabled {
+			writeError(w, 400, "Select an enabled host")
+			return
+		}
+	case "room":
+		room, err := s.store.GetRoom(st.TargetID)
+		if err != nil {
+			writeError(w, 400, "Group not found")
+			return
+		}
+		if st.ImageID == nil {
+			st.ImageID = room.DefaultImageID
+		}
+	}
+	if st.Action == "wol" {
+		st.ImageID = nil
+	} else {
 		if st.ImageID == nil {
 			writeError(w, 400, "Select an image")
 			return
@@ -434,6 +482,10 @@ func (s *Server) handleToggleSchedule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.store.ToggleScheduledTask(id, req.Enabled); err != nil {
+		if err == sql.ErrNoRows {
+			writeError(w, http.StatusConflict, "Schedule expired, completed or missing")
+			return
+		}
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

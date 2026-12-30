@@ -94,15 +94,7 @@ func (s *Store) CreateHost(h *models.Host) (*models.Host, error) {
 	if bootMode == "" {
 		bootMode = "uefi"
 	}
-	enabled := 1
-	if !h.Enabled && h.ID != 0 {
-		enabled = 0
-	}
-	adJoin := boolToInt(h.ADJoin)
-	hostChanger := 1
-	if h.ID != 0 && !h.HostnameChanger {
-		hostChanger = 0
-	}
+	enabled, adJoin, hostChanger := boolToInt(h.Enabled), boolToInt(h.ADJoin), boolToInt(h.HostnameChanger)
 
 	res, err := tx.Exec(`
 		INSERT INTO hosts (name, room_id, primary_mac, ip_address, image_id, arch, boot_mode,
@@ -143,10 +135,12 @@ func (s *Store) UpdateHost(id int64, h *models.Host) (*models.Host, error) {
 	}
 	// Validate against stored registration data, never the PUT body.
 	var raw, capture, deploy string
-	if err = tx.QueryRow("SELECT disks_json,capture_disk_id,deploy_disk_id FROM hosts WHERE id=?", id).Scan(&raw, &capture, &deploy); err != nil {
+	var wasEnabled bool
+	if err = tx.QueryRow("SELECT disks_json,capture_disk_id,deploy_disk_id,enabled FROM hosts WHERE id=?", id).Scan(&raw, &capture, &deploy, &wasEnabled); err != nil {
 		return nil, err
 	}
-	if h.CaptureDiskID != capture || h.DeployDiskID != deploy {
+	diskChanged := h.CaptureDiskID != capture || h.DeployDiskID != deploy
+	if diskChanged {
 		var disks []models.Disk
 		if err = json.Unmarshal([]byte(raw), &disks); err != nil {
 			return nil, err
@@ -159,9 +153,14 @@ func (s *Store) UpdateHost(id int64, h *models.Host) (*models.Host, error) {
 		if (capture != h.CaptureDiskID && !valid[h.CaptureDiskID]) || (deploy != h.DeployDiskID && !valid[h.DeployDiskID]) {
 			return nil, errors.New("disk missing or ambiguous, refresh the computer inventory")
 		}
+	}
+	if diskChanged || (wasEnabled && !h.Enabled) {
 		var busy bool
 		if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM tasks WHERE host_id=? AND status IN ('pending','active'))", id).Scan(&busy); err != nil {
 			return nil, err
+		}
+		if busy && wasEnabled && !h.Enabled {
+			return nil, errors.New("Finish or cancel queued tasks before disabling this host")
 		}
 		if busy {
 			return nil, errors.New("finish or cancel queued tasks before changing disks")

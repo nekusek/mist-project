@@ -92,7 +92,7 @@ func (r *Runner) execute(st models.ScheduledTask) {
 				ids = append(ids, h.ID)
 			}
 		}
-		if len(ids) == 0 || st.Action != "wol" && imageID == nil {
+		if len(ids) == 0 || st.Action != "wol" && !r.readyImage(st.Name, imageID) {
 			return
 		}
 		if st.Action == "multicast_deploy" {
@@ -136,7 +136,7 @@ func (r *Runner) execute(st models.ScheduledTask) {
 	case "wol":
 		_ = wol.Send(host.PrimaryMAC, r.store.WakeAddress(bcast))
 	case "deploy":
-		if st.ImageID == nil {
+		if !r.readyImage(st.Name, st.ImageID) {
 			return
 		}
 		if t, err := r.store.CreateTask("deploy", host.ID, host.RoomID, *st.ImageID, nil); err == nil {
@@ -148,11 +148,47 @@ func (r *Runner) execute(st models.ScheduledTask) {
 	}
 }
 
+// Recheck at run time, because an image may have been disabled since scheduling.
+func (r *Runner) readyImage(name string, id *int64) bool {
+	if id != nil {
+		img, err := r.store.GetImage(*id)
+		if err == nil && img.IsEnabled && img.CapturedAt != nil {
+			return true
+		}
+	}
+	r.store.AddAuditLog("scheduler", "schedule_failed", name, "No enabled, captured image", "localhost")
+	return false
+}
+
+// ValidCron accepts the same subset as matchCronField. Sunday is zero.
+func ValidCron(expr string) bool {
+	fields := strings.Fields(expr)
+	bounds := [...][2]int{{0, 59}, {0, 23}, {1, 31}, {1, 12}, {0, 6}}
+	if len(fields) != len(bounds) {
+		return false
+	}
+	for i, field := range fields {
+		if field == "*" {
+			continue
+		}
+		for _, part := range strings.Split(field, ",") {
+			n, err := strconv.Atoi(part)
+			if err != nil || strings.Trim(part, "0123456789") != "" || n < bounds[i][0] || n > bounds[i][1] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func isDue(st models.ScheduledTask, now time.Time) bool {
 	if st.ScheduleType == "once" {
-		return st.RunAt != nil && !now.Before(*st.RunAt)
+		return st.LastRunAt == nil && st.RunAt != nil && !now.Before(*st.RunAt)
 	}
-	if st.LastRunAt != nil && now.Sub(*st.LastRunAt) < 55*time.Second {
+	if st.ScheduleType != "recurring" || !ValidCron(st.CronExpr) {
+		return false
+	}
+	if st.LastRunAt != nil && !st.LastRunAt.Before(now.Truncate(time.Minute)) {
 		return false
 	}
 

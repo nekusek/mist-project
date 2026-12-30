@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"strconv"
+	"time"
 
 	"github.com/mist-project/mist/internal/models"
 )
@@ -213,8 +214,31 @@ func (s *Store) MarkScheduledTaskRun(id int64, disable bool) error {
 }
 
 func (s *Store) ToggleScheduledTask(id int64, enabled bool) error {
-	_, err := s.db.Exec(`UPDATE scheduled_tasks SET enabled = ? WHERE id = ?`, boolToInt(enabled), id)
-	return err
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if enabled {
+		var kind string
+		var runAt, lastRun sql.NullTime
+		if err := tx.QueryRow("SELECT schedule_type,run_at,last_run_at FROM scheduled_tasks WHERE id=?", id).Scan(&kind, &runAt, &lastRun); err != nil {
+			return err
+		}
+		if kind == "once" && (lastRun.Valid || !runAt.Valid || !runAt.Time.After(time.Now())) {
+			return sql.ErrNoRows
+		}
+	}
+	res, err := tx.Exec(`UPDATE scheduled_tasks SET enabled = ? WHERE id = ?`, boolToInt(enabled), id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return sql.ErrNoRows
+	}
+	return tx.Commit()
 }
 
 func (s *Store) DeleteScheduledTask(id int64) error {

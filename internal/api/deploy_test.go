@@ -33,7 +33,7 @@ func deployFixture(t testing.TB, data []byte, tls bool) (*http.Client, *http.Req
 	check(err)
 	host, err := store.CreateHost(&models.Host{Name: "pc", PrimaryMAC: "52:54:00:11:44:55", Enabled: true})
 	check(err)
-	img, err := store.CreateImage(&models.Image{Name: "disk"})
+	img, err := store.CreateImage(&models.Image{IsEnabled: true, Name: "disk"})
 	check(err)
 	task, err := store.CreateTask("deploy", host.ID, nil, img.ID, nil)
 	check(err)

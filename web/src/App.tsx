@@ -488,6 +488,7 @@ export function App() {
           )}
           {tab === "scheduler" && (
             <Scheduler
+              admin={admin}
               schedules={schedules}
               hosts={hosts}
               images={images}

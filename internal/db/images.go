@@ -92,8 +92,8 @@ func (s *Store) CreateImage(img *models.Image) (*models.Image, error) {
 	manifestStr := "{}"
 	res, err := s.db.Exec(`
 		INSERT INTO images (name, slug, os_type, disk_layout, image_type, partition_number, volume, resizable, is_protected, is_enabled, zstd_level, compression, description, manifest_json)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
-	`, img.Name, slug, osType, layout, imgType, img.PartitionNumber, img.Volume, boolToInt(img.Resizable && img.PartitionNumber == 0 && imgType != "single_disk_non_resizable"), boolToInt(img.IsProtected), zstdLevel, comp, img.Description, manifestStr)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, img.Name, slug, osType, layout, imgType, img.PartitionNumber, img.Volume, boolToInt(img.Resizable && img.PartitionNumber == 0 && imgType != "single_disk_non_resizable"), boolToInt(img.IsProtected), boolToInt(img.IsEnabled), zstdLevel, comp, img.Description, manifestStr)
 	if err != nil {
 		return nil, err
 	}
@@ -118,13 +118,21 @@ func (s *Store) UpdateImage(id int64, img *models.Image) (*models.Image, error) 
 	if zstdLevel < 1 || zstdLevel > 19 {
 		zstdLevel = 3
 	}
-	_, err := s.db.Exec(`
+	res, err := s.db.Exec(`
 		UPDATE images
 		SET name = ?, os_type = ?, disk_layout = ?, image_type = ?, partition_number = ?, resizable = ?, is_protected = ?, is_enabled = ?, zstd_level = ?, description = ?, updated_at = CURRENT_TIMESTAMP
-		WHERE id = ?
-	`, img.Name, img.OSType, img.DiskLayout, imgType, img.PartitionNumber, boolToInt(img.Resizable && img.PartitionNumber == 0 && imgType != "single_disk_non_resizable"), boolToInt(img.IsProtected), boolToInt(img.IsEnabled), zstdLevel, img.Description, id)
+		WHERE id = ? AND NOT EXISTS (
+			SELECT 1 FROM tasks WHERE image_id=images.id AND status IN ('pending','active')
+			AND (?=0 OR (type='capture' AND ?=1))
+		)
+	`, img.Name, img.OSType, img.DiskLayout, imgType, img.PartitionNumber, boolToInt(img.Resizable && img.PartitionNumber == 0 && imgType != "single_disk_non_resizable"), boolToInt(img.IsProtected), boolToInt(img.IsEnabled), zstdLevel, img.Description, id, boolToInt(img.IsEnabled), boolToInt(img.IsProtected))
 	if err != nil {
 		return nil, err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return nil, err
+	} else if n == 0 {
+		return nil, errors.New("Finish or cancel imaging tasks before disabling or protecting this image")
 	}
 	return s.GetImage(id)
 }
@@ -148,8 +156,25 @@ func (s *Store) UpdateImageManifest(id int64, manifest *models.ImageManifest, si
 	return err
 }
 
+var ErrScheduledImage = errors.New("Remove deployment schedules that use this image before deleting it")
+
 func (s *Store) DeleteImage(id int64) error {
-	_, err := s.db.Exec(`DELETE FROM images WHERE id = ?`, id)
+	// ON DELETE SET NULL would silently detach a deployment's chosen image.
+	// Paused schedules still need it when the administrator re-enables them.
+	res, err := s.db.Exec(`DELETE FROM images WHERE id = ? AND NOT EXISTS (
+		SELECT 1 FROM scheduled_tasks WHERE image_id=images.id AND action IN ('deploy','multicast_deploy')
+		AND (schedule_type!='once' OR last_run_at IS NULL)
+	)`, id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err == nil && n == 0 {
+		if _, err := s.GetImage(id); err != nil {
+			return err
+		}
+		return ErrScheduledImage
+	}
 	return err
 }
 

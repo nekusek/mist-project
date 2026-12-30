@@ -13,11 +13,11 @@ func TestImagingDiskSelections(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	h, err := s.CreateHost(&models.Host{Name: "dual", PrimaryMAC: "52:54:00:11:44:60"})
+	h, err := s.CreateHost(&models.Host{Enabled: true, Name: "dual", PrimaryMAC: "52:54:00:11:44:60"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	img, err := s.CreateImage(&models.Image{Name: "Windows"})
+	img, err := s.CreateImage(&models.Image{IsEnabled: true, Name: "Windows"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestLocalBootSurvivesInventory(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	h, err := store.CreateHost(&models.Host{Name: "uefi", PrimaryMAC: "52:54:00:11:44:61"})
+	h, err := store.CreateHost(&models.Host{Enabled: true, Name: "uefi", PrimaryMAC: "52:54:00:11:44:61"})
 	if err != nil {
 		t.Fatal(err)
 	}

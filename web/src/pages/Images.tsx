@@ -112,7 +112,7 @@ export function Images({ admin, create, images, onRefresh, onNotify, defaults }:
       setModalOpen(false);
       onRefresh();
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : tr("Failed to save image"), "error");
+      onNotify(err instanceof Error ? tr(err.message) : tr("Failed to save image"), "error");
     }
   };
 
@@ -492,7 +492,7 @@ export function Images({ admin, create, images, onRefresh, onNotify, defaults }:
             onNotify(tr('Image "{0}" deleted', confirmImg.name));
             onRefresh();
           } catch (err) {
-            onNotify(err instanceof Error ? err.message : tr("Failed to delete image"), "error");
+            onNotify(err instanceof Error ? tr(err.message) : tr("Failed to delete image"), "error");
           } finally {
             setConfirmImg(null);
           }

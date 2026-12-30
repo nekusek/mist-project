@@ -2,6 +2,7 @@ package api
 
 import (
 	"crypto/subtle"
+	"database/sql"
 	"github.com/mist-project/mist/internal/storage"
 	"io"
 	"net"
@@ -383,6 +384,10 @@ func (s *Server) handleAgentTaskProgress(w http.ResponseWriter, r *http.Request)
 		req.BytesTransferred, req.BytesTotal, req.ETASeconds,
 		req.ActiveNIC, db.NormalizeMAC(req.ActiveMAC), req.ErrorMessage,
 	); err != nil {
+		if err == sql.ErrNoRows {
+			writeError(w, http.StatusConflict, "Task no longer active or capture not published")
+			return
+		}
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

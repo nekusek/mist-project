@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mist-project/mist/internal/db"
 	"github.com/mist-project/mist/internal/models"
 	"github.com/mist-project/mist/internal/multicast"
 	"github.com/mist-project/mist/internal/storage"
@@ -408,7 +409,7 @@ func (s *Server) handleListHosts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreateHost(w http.ResponseWriter, r *http.Request) {
-	var h models.Host
+	h := models.Host{Enabled: true, HostnameChanger: true}
 	if err := decodeJSON(r, &h); err != nil || strings.TrimSpace(h.Name) == "" || strings.TrimSpace(h.PrimaryMAC) == "" {
 		writeError(w, http.StatusBadRequest, "name and primary_mac are required")
 		return
@@ -522,6 +523,18 @@ func (s *Server) handleHostTask(taskType string) http.HandlerFunc {
 			writeError(w, http.StatusNotFound, "image not found")
 			return
 		}
+		if !host.Enabled {
+			writeError(w, http.StatusConflict, "Select an enabled host")
+			return
+		}
+		if !img.IsEnabled {
+			writeError(w, http.StatusConflict, "Select an enabled image")
+			return
+		}
+		if taskType == "deploy" && img.CapturedAt == nil {
+			writeError(w, http.StatusConflict, "Select an enabled, captured image")
+			return
+		}
 		if taskType == "capture" && img.IsProtected {
 			writeError(w, http.StatusForbidden, "image is protected and cannot be overwritten")
 			return
@@ -557,7 +570,7 @@ func (s *Server) handleListImages(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreateImage(w http.ResponseWriter, r *http.Request) {
-	var img models.Image
+	img := models.Image{IsEnabled: true}
 	if err := decodeJSON(r, &img); err != nil || strings.TrimSpace(img.Name) == "" {
 		writeError(w, http.StatusBadRequest, "image name is required")
 		return
@@ -581,12 +594,16 @@ func (s *Server) handleUpdateImage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid image id")
 		return
 	}
-	var img models.Image
-	if err := decodeJSON(r, &img); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid body")
+	img, err := s.store.GetImage(id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "image not found")
 		return
 	}
-	updated, err := s.store.UpdateImage(id, &img)
+	if err := decodeJSON(r, img); err != nil || strings.TrimSpace(img.Name) == "" {
+		writeError(w, http.StatusBadRequest, "image name is required")
+		return
+	}
+	updated, err := s.store.UpdateImage(id, img)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -615,6 +632,10 @@ func (s *Server) handleDeleteImage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.store.DeleteImage(id); err != nil {
+		if errors.Is(err, db.ErrScheduledImage) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

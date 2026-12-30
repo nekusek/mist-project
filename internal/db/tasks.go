@@ -111,7 +111,7 @@ func (s *Store) ListTasks(limit int) ([]models.Task, error) {
 }
 
 func (s *Store) UpdateTaskProgress(id int64, status string, pct float64, speed, transferred, total, eta int64, activeNIC, activeMAC, errMsg string) error {
-	_, err := s.db.Exec(`
+	res, err := s.db.Exec(`
 		UPDATE tasks
 		SET status = ?,
 		    progress_percent = ?,
@@ -126,7 +126,18 @@ func (s *Store) UpdateTaskProgress(id int64, status string, pct float64, speed, 
 		    finished_at = CASE WHEN ? IN ('completed', 'failed', 'cancelled') THEN CURRENT_TIMESTAMP ELSE finished_at END,
 		    updated_at = CURRENT_TIMESTAMP
 		WHERE id = ? AND status='active'
-    `, status, pct, speed, transferred, total, eta, activeNIC, activeMAC, errMsg, status, status, id)
+		  AND (type!='capture' OR ?!='completed' OR EXISTS (
+			SELECT 1 FROM images WHERE images.id=tasks.image_id
+			AND json_extract(images.manifest_json,'$.generation')=tasks.id
+		  ))
+    `, status, pct, speed, transferred, total, eta, activeNIC, activeMAC, errMsg, status, status, id, status)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err == nil && n == 0 {
+		return sql.ErrNoRows
+	}
 	return err
 }
 

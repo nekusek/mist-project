@@ -51,17 +51,17 @@ func TestTaskAndInventoryGuards(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	h, e := s.CreateHost(&models.Host{PrimaryMAC: "02-01-02-03-04-05", Name: "first", NICs: []models.HostNIC{{MACAddress: "02:11:12:13:14:15"}}})
+	h, e := s.CreateHost(&models.Host{Enabled: true, PrimaryMAC: "02-01-02-03-04-05", Name: "first", NICs: []models.HostNIC{{MACAddress: "02:11:12:13:14:15"}}})
 	if e != nil {
 		t.Fatal(e)
 	}
-	if _, e = s.CreateHost(&models.Host{Name: "conflict", PrimaryMAC: "02:11:12:13:14:15"}); e == nil {
+	if _, e = s.CreateHost(&models.Host{Enabled: true, Name: "conflict", PrimaryMAC: "02:11:12:13:14:15"}); e == nil {
 		t.Fatal("second owner")
 	}
 	if hs, e := s.ListHosts(nil); e != nil || len(hs) != 1 {
 		t.Fatal("partial insert", hs, e)
 	}
-	img, e := s.CreateImage(&models.Image{Name: "Windows"})
+	img, e := s.CreateImage(&models.Image{IsEnabled: true, Name: "Windows"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -88,7 +88,9 @@ func TestTaskAndInventoryGuards(t *testing.T) {
 	if err := s.CancelTask(task.ID); err != sql.ErrNoRows {
 		t.Fatal("cancelling a closed task must report a conflict", err)
 	}
-	_ = s.UpdateTaskProgress(task.ID, "active", 20, 0, 0, 0, 0, "", "", "")
+	if err := s.UpdateTaskProgress(task.ID, "active", 20, 0, 0, 0, 0, "", "", ""); err != sql.ErrNoRows {
+		t.Fatalf("late progress after cancellation: %v", err)
+	}
 	if _, e = s.GetTaskByToken(task.Token); e == nil {
 		t.Fatal("revived cancelled task")
 	}
@@ -184,11 +186,11 @@ func TestHostGroupMembership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := store.CreateHost(&models.Host{Name: "PC1", PrimaryMAC: "52:54:00:11:44:55"})
+	first, err := store.CreateHost(&models.Host{Enabled: true, Name: "PC1", PrimaryMAC: "52:54:00:11:44:55"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := store.CreateHost(&models.Host{Name: "PC2", PrimaryMAC: "52:54:00:11:44:56"})
+	second, err := store.CreateHost(&models.Host{Enabled: true, Name: "PC2", PrimaryMAC: "52:54:00:11:44:56"})
 	if err != nil {
 		t.Fatal(err)
 	}

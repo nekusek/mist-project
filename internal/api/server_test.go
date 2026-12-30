@@ -80,7 +80,7 @@ func TestBootAndTaskPermissions(t *testing.T) {
 	if store.WakeAddress("") != "192.0.2.255" || store.WakeAddress("192.0.3.255") != "192.0.3.255" || store.GetMulticastDefaults("").Address != "239.1.2.3" {
 		t.Fatal("network defaults ignored")
 	}
-	imgDefaults, err := store.CreateImage(&models.Image{Name: "Defaults"})
+	imgDefaults, err := store.CreateImage(&models.Image{IsEnabled: true, Name: "Defaults"})
 	must(err)
 	if imgDefaults.ZstdLevel != 1 || imgDefaults.OSType != "linux" || imgDefaults.DiskLayout != "mbr" {
 		t.Fatal("image defaults ignored")
@@ -170,7 +170,7 @@ func TestBootAndTaskPermissions(t *testing.T) {
 		t.Fatal("unmarked storage accepted")
 	}
 	must(os.WriteFile(marker, []byte("lab\n"), 0600))
-	img, err := store.CreateImage(&models.Image{Name: "disk", Volume: "lab"})
+	img, err := store.CreateImage(&models.Image{IsEnabled: true, Name: "disk", Volume: "lab"})
 	must(err)
 	must(store.UpdateHostInventory(hosts[0].ID, "", "", "", "", "", "", "", 0, "", 0, nil, "", []models.Disk{{Name: "nvme0n1", Serial: "drive1", Size: 512}}))
 	host, err := store.GetHost(hosts[0].ID)

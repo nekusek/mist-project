@@ -7,6 +7,7 @@ import { Modal } from "../components/Modal";
 import type { DiskImage, Host, NotifyFn, ScheduledTask } from "../types";
 
 interface Props {
+  admin: boolean;
   schedules: ScheduledTask[];
   hosts: Host[];
   images: DiskImage[];
@@ -14,7 +15,7 @@ interface Props {
   onNotify: NotifyFn;
 }
 
-export function Scheduler({ schedules, hosts, images, onRefresh, onNotify }: Props) {
+export function Scheduler({ admin, schedules, hosts, images, onRefresh, onNotify }: Props) {
   const [modalOpen, setModalOpen] = useState(false);
   const [confirmSched, setConfirmSched] = useState<ScheduledTask | null>(null);
   const [name, setName] = useState("");
@@ -33,6 +34,10 @@ export function Scheduler({ schedules, hosts, images, onRefresh, onNotify }: Pro
     setTargetType("host");
     setAction("wol");
     setImageID("");
+    setScheduleType("recurring");
+    setRunAt("");
+    setCronExpr("0 22 * * 5");
+    setWakeHosts(true);
     setModalOpen(true);
   };
 
@@ -54,7 +59,7 @@ export function Scheduler({ schedules, hosts, images, onRefresh, onNotify }: Pro
       setModalOpen(false);
       onRefresh();
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : tr("Failed to create schedule"), "error");
+      onNotify(err instanceof Error ? tr(err.message) : tr("Failed to create schedule"), "error");
     }
   };
 
@@ -67,12 +72,12 @@ export function Scheduler({ schedules, hosts, images, onRefresh, onNotify }: Pro
             {tr("Automate recurring Wake-on-LAN, Unicast, or multicast deployment.")}
           </p>
         </div>
-        <button
+        {admin && <button
           onClick={openModal}
           className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 text-sm font-medium cursor-pointer"
         >
           <Plus className="w-4 h-4" /> {tr("New Schedule")}{" "}
-        </button>
+        </button>}
       </div>
 
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-x-auto shadow-xs">
@@ -86,7 +91,7 @@ export function Scheduler({ schedules, hosts, images, onRefresh, onNotify }: Pro
               <th className="px-4 py-3">{tr("Schedule")}</th>
               <th className="px-4 py-3">{tr("Last Run")}</th>
               <th className="px-4 py-3">{tr("Enabled")}</th>
-              <th className="px-4 py-3 text-right">{tr("Delete")}</th>
+              {admin && <th className="px-4 py-3 text-right">{tr("Delete")}</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -119,26 +124,34 @@ export function Scheduler({ schedules, hosts, images, onRefresh, onNotify }: Pro
                 <td className="px-4 py-3">
                   <input
                     type="checkbox"
+                    aria-label={tr("Enabled") + " · " + s.name}
                     checked={s.enabled}
+                    disabled={!admin || (s.schedule_type === "once" && !s.enabled &&
+                      (!!s.last_run_at || !s.run_at || Date.parse(s.run_at) <= Date.now()))}
                     onChange={async (e) => {
-                      await api.toggleSchedule(s.id, e.target.checked);
+                      try {
+                        await api.toggleSchedule(s.id, e.target.checked);
+                      } catch (err) {
+                        onNotify(err instanceof Error ? tr(err.message) : tr("Failed to update schedule"), "error");
+                      }
                       onRefresh();
                     }}
                   />
                 </td>
-                <td className="px-4 py-3 text-right">
+                {admin && <td className="px-4 py-3 text-right">
                   <button
+                    aria-label={tr("Delete {0}", s.name)}
                     onClick={() => setConfirmSched(s)}
                     className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/10 cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
-                </td>
+                </td>}
               </tr>
             ))}
             {schedules.length === 0 && (
               <tr>
-                <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
+                <td colSpan={admin ? 8 : 7} className="px-4 py-10 text-center text-slate-500">
                   {" "}
                   {tr("No scheduled tasks configured.")}{" "}
                 </td>
@@ -219,13 +232,6 @@ export function Scheduler({ schedules, hosts, images, onRefresh, onNotify }: Pro
             </p>
           )}
           {action !== "wol" && (
-            <label key={targetType + action} className="flex gap-2">
-              <input required type="checkbox" />
-              {tr("I understand this will overwrite data on")}{" "}
-              {targetType === "all" ? "all enabled hosts" : "the selected host"}.
-            </label>
-          )}
-          {action !== "wol" && (
             <div>
               <label className="block text-xs font-medium mb-1">{tr("Image")}</label>
               <select
@@ -263,6 +269,7 @@ export function Scheduler({ schedules, hosts, images, onRefresh, onNotify }: Pro
               </label>
               {scheduleType === "recurring" ? (
                 <input
+                  required
                   value={cronExpr}
                   onChange={(e) => setCronExpr(e.target.value)}
                   placeholder="0 22 * * 5"
@@ -270,6 +277,7 @@ export function Scheduler({ schedules, hosts, images, onRefresh, onNotify }: Pro
                 />
               ) : (
                 <input
+                  required
                   type="datetime-local"
                   value={runAt}
                   onChange={(e) => setRunAt(e.target.value)}
@@ -278,10 +286,25 @@ export function Scheduler({ schedules, hosts, images, onRefresh, onNotify }: Pro
               )}
             </div>
           </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={wakeHosts} onChange={(e) => setWakeHosts(e.target.checked)} />{" "}
-            {tr("Send Wake-on-LAN automatically")}{" "}
-          </label>
+          <p className="text-xs text-slate-500">
+            {scheduleType === "recurring"
+              ? tr("Server time. Use *, numbers or comma-separated numbers. Sunday is 0.")
+              : tr("Local time on this computer.")}
+          </p>
+          {action !== "wol" && (
+            <>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={wakeHosts} onChange={(e) => setWakeHosts(e.target.checked)} />
+                {tr("Send Wake-on-LAN automatically")}
+              </label>
+              <label key={[targetType, targetID, action, imageID].join("-")} className="flex gap-2">
+                <input required type="checkbox" />
+                {targetType === "all"
+                  ? tr("I understand this will overwrite data on all enabled hosts.")
+                  : tr("I understand this will overwrite data on the selected host.")}
+              </label>
+            </>
+          )}
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
@@ -312,7 +335,7 @@ export function Scheduler({ schedules, hosts, images, onRefresh, onNotify }: Pro
             onNotify(tr('Schedule "{0}" removed', confirmSched.name));
             onRefresh();
           } catch (err) {
-            onNotify(err instanceof Error ? err.message : tr("Failed to delete schedule"), "error");
+            onNotify(err instanceof Error ? tr(err.message) : tr("Failed to delete schedule"), "error");
           } finally {
             setConfirmSched(null);
           }
